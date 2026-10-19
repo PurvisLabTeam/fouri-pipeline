@@ -1,22 +1,67 @@
 # 4i_pipeline
-Notebooks and environments for running the 4i pipeline
+Notebooks for running the Purvis lab 4i pipeline, from stitched ND2 images to per-cell data, AnnData and PHATE.
 
-# Environment Usage
-Use GPU_Segment_4i for notebooks 00, 01, 02, 04, and 06
+# Setup (once per computer)
+1. Install [uv](https://docs.astral.sh/uv/) and Git.
+2. Clone this repository, then in the repository folder run:
+   ```
+   uv sync
+   uv run nbstripout --install
+   ```
+   `uv sync` creates the `.venv` environment with Python 3.12 and every package the notebooks need
+   (Cellpose-SAM with the CUDA build of PyTorch on Windows, napari, scanpy, PHATE, delve, ...).
+   `nbstripout --install` makes git drop notebook outputs when you commit.
+3. Open the notebooks in VS Code (or `uv run jupyter lab`) and select the `.venv` kernel.
 
-Use Masking_4i for notebooks 03 and 05
+To pick up changes later: `git pull`, then `uv sync`.
 
-The environment split avoids conflicts between Napari and Cellpose
+# Running an experiment
+1. Open `setup_experiment.ipynb` and load the experiment folder. The form reads the wells from `data/` and the
+   rounds from `info_exp.csv`; choose wells and conditions on the plate (or import a metadata CSV) and save.
+   This writes `experiment.json` into the experiment folder.
+2. In each pipeline notebook, set the `CONFIG` line at the top to that file, e.g.
+   ```python
+   CONFIG = r'Z:\PATH\TO\EXPERIMENT\experiment.json'
+   ```
+   Every folder and the well list come from the config; nothing else needs editing.
+3. Run the notebooks in order (03 and 05 only when needed).
+
+## Experiment folder layout
+```
+<experiment folder>/
+    experiment.json      written by setup_experiment.ipynb
+    info_exp.csv         optical configuration -> channel names, one row per round
+    data/                one subfolder per round (Round_<name>_...) with Well<W>_Channel...nd2 files
+    output_df/ output_images/ segmented/ aligned_tiffs/ masks/ cell_data/    created by the notebooks
+    fullest_df.csv  standard_adata.h5ad  standard_adata_sub.h5ad             created by 07
+```
+If the raw data or the info file live somewhere else, set *data folder* / *info file* in the form
+(stored as `paths` in `experiment.json`, relative to the experiment folder or as a full path).
+
+## Metadata CSV
+One row per well; only `well` is required (`B2` and `B02` both work):
+```
+well,treatment,dose,treatment_time,sample_ID
+C03,control,0,24h,
+D03,compound_A,100nM,24h,
+```
+- `sample_ID` is optional: wells with the same treatment, dose and treatment_time get the same ID, numbered in
+  plate order. Extra columns (e.g. `replicate`, `cell_line`) are kept and end up in `adata.obs`; tick them in the
+  form if they define a condition.
+- *Export CSV template* in the form writes a CSV listing the wells with data, ready to fill in with Excel.
 
 # Expected outputs
-The pipeline takes images from the Purvis lab microscope system and outputs .csv. and .pkl files for each well. These contain feature data for each round of imaging and are used for downstream analysis.
+The pipeline takes images from the Purvis lab microscope system and outputs .csv and .pkl files for each well.
+These contain feature data for each round of imaging and are used for downstream analysis.
 
 # Notebook Descriptions
-Notebook 00 prepares images for processing by ensuring uniform size and extracting the channel to be used for alignment. 
+`setup_experiment` creates or edits the experiment's `experiment.json` (wells, conditions, derived features).
 
-Notebook 01 performs the segmentation using either the GPU or CPU
+Notebook 00 prepares images for processing by ensuring uniform size and extracting the channel to be used for alignment.
 
-Notebook 02 using the segmentation masks to determine the transformation required to align all channels of the images
+Notebook 01 performs the segmentation with Cellpose-SAM on the GPU (it stops with an error if no GPU is available).
+
+Notebook 02 uses the segmentation masks to determine the transformation required to align all channels of the images
 
 Notebook 03 is only used if the automatic transformations are incorrect, usually as a result of underlying issues with the data
 
@@ -25,3 +70,11 @@ Notebook 04 applies the transformation matrixes generated in notebook 02 or 03 t
 Notebook 05 uses a Napari interface to mask out debris and other artifacts ensuring the quality of the data
 
 Notebook 06 calculates the properties of individual cells and outputs a .csv and a .pkl file for each well of the 96 well plate imaged.
+
+Notebook 07 combines the wells into one table with each well's metadata, adds the derived features from the config
+(e.g. pRB/RB ratio), optionally labels cells pRB high/low, z-scores the features and writes `standard_adata.h5ad`
+plus a kernel-herding subsample `standard_adata_sub.h5ad`.
+
+Notebook 08 ranks features with delve's Laplacian score, computes a 3D PHATE embedding and exports plots to PowerPoint.
+
+The shared code (config loading, the setup form, file helpers, cytoplasmic rings) is the `fouri` package in `src/fouri/`.
