@@ -117,9 +117,12 @@ stopped run never leaves a half-written TIFF that would count as done.
   `ring_area`). `metadata.channel_names` builds its suggestions with the same `feature_prefix`.
 - Cells are outlined once, on the anchor round's segmentation (`exp.anchor_round`, so 02, 03 and 06
   cannot disagree). `fouri.measure.measure_well` moves those outlines and their rings into each other
-  round with `align.move_labels` (inverse of the round's transform, nearest pixel, cv2), blanks pixels
-  where every channel of the round is 0 (no image data in the montage), and measures 00's TIFFs. Cells
-  missing from any round's table (moved outside the image, or no ring) are dropped by the inner joins.
+  round with `align.move_to_round` (inverse of the round's transform, nearest pixel, cv2; `move_to_anchor`
+  goes the other way), blanks pixels where every channel of the round is 0 (no image data in the montage),
+  and measures 00's TIFFs. A cell is dropped if its nucleus or ring, in any round, falls outside the image
+  or on such a blank area, or within 1 px of one: each round's has-data area is moved into the anchor's
+  frame, the areas are combined, and the result is eroded once (3 × 3). `measure_well` returns the count
+  with its path and `measure_wells` prints it per well. Cells with no ring are dropped by the inner joins.
 - Cytoplasmic rings come from `fouri.rings.make_rings(labels, width, gap)` (06's `ring_width`/`ring_gap`
   settings, 6 and 1): a pixel joins a ring only if exactly one nucleus lies within `width`, so pixels two
   cells could claim are dropped. cv2 dilate/erode, identical to the original skimage version.
