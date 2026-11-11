@@ -191,7 +191,7 @@ class Experiment:
 
 
 def _resolve_base_dir(config, config_path):
-    """base_dir from the config if set (project_config-style), else the config file's folder."""
+    """base_dir from the config if set (project_config style), else the config file's folder."""
     if platform.system() != "Windows" and (config.get("mac_base_dir") or "").strip():
         return os.path.normpath(config["mac_base_dir"].strip())
     if (config.get("base_dir") or "").strip():
