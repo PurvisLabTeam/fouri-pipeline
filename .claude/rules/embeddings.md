@@ -45,7 +45,7 @@ earlier cell table. Run Embedding with Overwrite to update it.`
   left with no included cell is refused, by name, before anything is sketched or written; lowered to the
   smallest sample's count of included cells (sketch would do it silently), recorded in `.uns["subsample"]`, with the
   cell table's id in `.uns["subsample"]["cell_table"]`; a table without an id is refused. `subsample` is
-  `cut_subsample` (in memory) then `write_subsample`. `run.make_embeddings` reusing a subsample and Export refuse one
+  `draw_subsample` (in memory) then `write_subsample`. `run.make_embeddings` reusing a subsample and Export refuse one
   cut from another cell table or holding no id (`fouri.adata.check_subsample`), the message naming Embedding with
   Overwrite; Batch effects corrects the cell table past such a subsample and writes no layer into it
   (`.claude/rules/batch-effects.md`). Every feature stays in `.X`, so an embedding can be colored by any measurement.

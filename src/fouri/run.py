@@ -12,8 +12,8 @@ The command line names a step (a `fouri.status.Step` value) or `reconvert`. A st
 given as a JSON object (`--settings`) or as a YAML or JSON file (`--settings-file`). Each
 `key=value` argument replaces one setting:
 
-    python -m fouri.run measure --config Z:/exp/experiment.json --wells B02 C02
-        --settings '{"overwrite": true}' --progress C:/runs/measure.jsonl --run 20261109T173005
+    python -m fouri.run measure --config experiment.json --wells B02 C02 \
+        --settings '{"overwrite": true}' --progress measure.jsonl --run 20261109T173005
     python -m fouri.run measure --config experiment.json --settings-file measure.yaml ring_width=8
     python -m fouri.run reconvert --config experiment.json --wells B02 --dry-run
 
@@ -267,11 +267,12 @@ def make_embeddings(
     Builds a `fouri.embedding.Run` from each entry of `runs`. A method that is not a
     `fouri.embedding.Method` value raises `ValueError`.
 
-    With `overwrite`, or when the `standard_adata_sub.h5ad` file does not exist, cuts a new
-    subsample of the included cells in memory (`fouri.embedding.cut_subsample`). Otherwise reads
-    the existing subsample and reports that the existing subsample is used.
-    `fouri.adata.check_subsample` then raises `ValueError` for a cell table without an id, or for a
-    subsample whose cell table id differs or is missing.
+    With `overwrite`, or when the `standard_adata_sub.h5ad` file does not exist, draws a new
+    subsample of the included cells in memory (`fouri.embedding.draw_subsample`), which raises
+    `ValueError` for a cell table without an id or for a sample with no included cell. Otherwise
+    reads the existing subsample and reports that the existing subsample is used.
+    `fouri.adata.check_subsample` raises `ValueError` for a cell table without an id or for a
+    subsample with a missing cell table id or drawn from a different cell table.
 
     `fouri.embedding.check_ranking` and `fouri.embedding.check_runs` then raise `ValueError` for a
     `values` that is not `original` or `combat`, a feature of `picked` not in the subsample,
@@ -296,8 +297,8 @@ def make_embeddings(
         80}}`). `method` must be a `fouri.embedding.Method` value. `dims` must be 2 or 3. `settings`
         is passed to PHATE or UMAP.
     picked : Sequence[str]
-        The features ranked (`fouri.embedding.rank_features`). Each run embeds the `top_n`
-        best-ranked of these features.
+        The chosen features, whose values define the neighbors of each cell in the ranking. Each run
+        embeds the `top_n` of these features with the lowest Laplacian scores.
     samples : Sequence[int] | None, default=None
         The sample IDs whose cells are ranked and embedded. None for every sample.
     ranking_k : int, default=100
@@ -314,7 +315,7 @@ def make_embeddings(
     subsample_seed : int, default=42
         The random seed for a new subsample.
     overwrite : bool, default=False
-        If True, cut a new subsample when the subsample file exists.
+        If True, draw a new subsample when the subsample file exists.
     n_workers : int | None, default=None
         The number of worker processes, capped at the number of runs. None for
         `fouri.parallel.worker_count`.
@@ -326,14 +327,14 @@ def make_embeddings(
     """
     import anndata as ad
 
-    from fouri.embedding import Method, Run, check_ranking, check_runs, cut_subsample, embed_grid, write_subsample
+    from fouri.embedding import Method, Run, check_ranking, check_runs, draw_subsample, embed_grid, write_subsample
 
     grid = [
         Run(Method(run["method"]), int(run["dims"]), int(run["top_n"]), dict(run.get("settings", {}))) for run in runs
     ]
     cut = overwrite or not adata_sub_path(exp).exists()
     if cut:
-        subsampled = cut_subsample(exp, cells_per_sample=cells_per_sample, seed=subsample_seed)
+        subsampled = draw_subsample(exp, cells_per_sample=cells_per_sample, seed=subsample_seed)
     else:
         table_uns = ad.read_h5ad(adata_path(exp)).uns
         subsampled = ad.read_h5ad(adata_sub_path(exp))
