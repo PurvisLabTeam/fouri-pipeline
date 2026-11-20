@@ -60,8 +60,8 @@ the run, and exits with the step's code.
 `.github/workflows/checks.yml`, the workflow `Checks`, runs on every pull request and every push to `main`, on Ubuntu,
 Windows and macOS with `fail-fast` off and uv's cache off: `uv sync --locked`, `uv run ruff check src tests`,
 `uv run ruff format --check src tests`, `uv run mypy` and `uv run pytest -m "not gpu" -n 0 --tb=short`. On Ubuntu
-only, a step before `uv sync --locked` installs `xvfb`, `libgl1`, `libegl1`, `libxkbcommon-x11-0` and `libdbus-1-3`
-with `apt-get`, for the napari tests' virtual display.
+only, a step before `uv sync --locked` installs `libgl1`, `libegl1`, `libxkbcommon-x11-0` and `libdbus-1-3` with
+`apt-get`, for Qt.
 
 `.pre-commit-config.yaml` defines two git hooks, installed by `uv run pre-commit install` once per clone; a lab
 member's clone, never set up with that command, has no hooks. Before each commit, `ruff check --fix` and then
@@ -77,9 +77,9 @@ also read untracked files of the working tree.
 Tests are pytest under `tests/`, on a made-up three-well experiment (`tests/builders.py` writes what each
 step would have, `tests/conftest.py` the fixture); they cover only mistakes that would lose or miscount data
 without anyone noticing. `slow` marks a test that imports torch, Cellpose, PHATE or UMAP, `gpu` one that
-needs a CUDA GPU. The napari tests (`tests/test_viewers.py`) open a hidden napari viewer, which needs an OpenGL
-context: pytest-xvfb, in the dev group, starts a virtual X display for the run whenever Xvfb is installed
-(`sudo apt install xvfb` on a Linux workstation); without a display they fail. Under PyQt6 an exception escaping a Qt
+needs a CUDA GPU. The napari tests (`tests/test_viewers.py`) open a hidden napari viewer on Qt's offscreen
+platform. Their fixture replaces napari's OpenGL queries (`get_max_texture_sizes`, `get_gl_extensions`) with fixed
+values; the tests need no OpenGL context and no display. Under PyQt6 an exception escaping a Qt
 callback aborts the test process, so such a test calls the editor's handler directly. ruff and mypy are configured in `pyproject.toml`: ruff uses foursight's rule
 families, with docstrings optional but checked when present; mypy checks `src/fouri` (not strict) and skips
 pystackreg, cellpose and napari, which ship no type information. `fouri` is installed editable, so changes under
