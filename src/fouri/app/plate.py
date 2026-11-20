@@ -1,7 +1,7 @@
 """The plate: every well position, the imaged wells in a color each, the rest dashed.
 
 ``plate`` knows nothing of what the colors mean, so the Experiment page can color wells by how
-far they have got and the Run page by whether they are picked.
+far they have got and the Run page by whether they are chosen.
 """
 
 from __future__ import annotations
@@ -24,8 +24,8 @@ DASHED = "border: 1px dashed var(--c-line)"
 OUTLINED = "border: 2px solid var(--c-muted)"
 PALER = "opacity: 0.3"
 SECTION_TITLE = "text-[1.05rem] font-semibold"
-PICKED = "var(--c-primary)"
-NOT_PICKED = "var(--c-line)"
+CHOSEN = "var(--c-primary)"
+NOT_CHOSEN = "var(--c-line)"
 
 
 def plate_grid(wells: Iterable[str]) -> tuple[list[str], list[int]]:
@@ -128,7 +128,7 @@ def conditions(exp: Experiment) -> dict[str, list[str]]:
     return groups
 
 
-def wells_card(exp: Experiment, picked: dict[str, bool]) -> None:
+def wells_card(exp: Experiment, chosen: dict[str, bool]) -> None:
     groups = conditions(exp)
     hover = {well: f"{well}: {name}" for name, wells in groups.items() for well in wells}
     with ui.card().classes("w-full p-4 gap-2"):
@@ -139,24 +139,24 @@ def wells_card(exp: Experiment, picked: dict[str, bool]) -> None:
 
         @ui.refreshable
         def drawn() -> None:
-            colors = {well: PICKED if on else NOT_PICKED for well, on in picked.items()}
+            colors = {well: CHOSEN if on else NOT_CHOSEN for well, on in chosen.items()}
             plate(exp, colors, hover=hover, on_click=toggle)
-            count.text = f"{sum(picked.values())} of {len(picked)} wells chosen"
+            count.text = f"{sum(chosen.values())} of {len(chosen)} wells chosen"
 
         def pick(wells: set[str]) -> None:
-            for well in picked:
-                picked[well] = well in wells
+            for well in chosen:
+                chosen[well] = well in wells
             drawn.refresh()
 
         def toggle(well: str) -> None:
-            if well not in picked:  # not imaged
+            if well not in chosen:  # not imaged
                 return
-            picked[well] = not picked[well]
+            chosen[well] = not chosen[well]
             condition.set_value(None)
             drawn.refresh()
 
         def pick_all(on: bool) -> None:
-            pick(set(picked) if on else set())
+            pick(set(chosen) if on else set())
             condition.set_value(None)
 
         def pick_condition(name: str | None) -> None:

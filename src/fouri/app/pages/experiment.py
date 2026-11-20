@@ -71,7 +71,7 @@ SAVED_DERIVED = "Saved {count} to experiment.json."
 GROUP_NAMES = frozenset({WELL, CONDITION, PLATE_ROW, PLATE_COLUMN})
 LINE = "text-xs ml-1"
 
-NEED_RESULTS = "Pick the results folder."
+NEED_RESULTS = "Choose the results folder."
 RESULTS_IN_FULL = r"Give the results folder in full, for example Z:\Experiments\2026-11-11."
 CREATED = "Created experiment.json with {wells}. Fill in their conditions below."
 CREATED_FOLDER = "Created {folder} and experiment.json in it with {wells}. Fill in their conditions below."
@@ -123,7 +123,7 @@ def _read_rounds(exp: Experiment) -> tuple[pd.DataFrame | None, str]:
         return read_info_file(exp), ""
     except (OSError, ValueError) as error:
         reason = _reason(error)
-        return None, f"Can't read info_exp.csv at {exp.info_file}: {reason}. Pick the right file above, then Save."
+        return None, f"Can't read info_exp.csv at {exp.info_file}: {reason}. Choose the right file above, then Save."
 
 
 def _anchor(exp: Experiment, rounds: pd.DataFrame) -> tuple[int | None, str]:
@@ -136,7 +136,7 @@ def _anchor(exp: Experiment, rounds: pd.DataFrame) -> tuple[int | None, str]:
         value = json.dumps(exp.config.get("anchor_round", 0))
         return None, (
             f"The anchor round in experiment.json ({value}) isn't one of the rounds in info_exp.csv. "
-            "Pick one above, then Save."
+            "Choose one above, then Save."
         )
     return anchor, ""
 

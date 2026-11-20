@@ -461,7 +461,7 @@ def is_mask_edited(mask_record_path: Path) -> bool:
 
 
 def _plan_wells(exp: Experiment, overwrite: bool = False, wells: Sequence[str] | None = None) -> _Plan:
-    wells = exp.pick_wells(wells)
+    wells = exp.choose_wells(wells)
 
     # worklist = well -> round_index -> signal : path
     # e.g. {'B02': {0: {'DNA': Path(...)}}}

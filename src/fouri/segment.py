@@ -69,7 +69,7 @@ def segment_wells(
     A chosen well without a round table is refused, recorded as failed, and excluded from the work.
     The other wells are segmented.
 
-    `Experiment.pick_wells` raises `ValueError` for a well not in `well_list`. `FileNotFoundError`
+    `Experiment.choose_wells` raises `ValueError` for a well not in `well_list`. `FileNotFoundError`
     is raised before any well is segmented when `model` is not the name of a kept model
     (`model_path`).
 
@@ -107,7 +107,7 @@ def segment_wells(
     skipped = []
     hand_edited = []
     refused: list[Failed] = []
-    for well in exp.pick_wells(wells):
+    for well in exp.choose_wells(wells):
         try:
             paths = alignment_paths(exp, well)
         except FileNotFoundError as error:

@@ -20,7 +20,7 @@ class Regions:
 def corrected_regions(exp: Experiment) -> Regions:
     count = 0
     rounds: dict[str, list[str]] = {}
-    for well in exp.pick_wells(None):
+    for well in exp.choose_wells(None):
         try:
             table = read_round_table(exp, well)
         except FileNotFoundError:

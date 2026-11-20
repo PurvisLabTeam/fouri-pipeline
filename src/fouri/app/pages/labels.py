@@ -65,7 +65,7 @@ OTSU_GAP = "Otsu and valley"
 SUBTITLE_JOIN = " · "
 RATIO = re.compile(r"\s*(\w+)\s*/\s*(\w+)\s*")
 RATIO_MARKERS = ("prb", "rb")
-NO_SAMPLE = "Pick at least one sample."
+NO_SAMPLE = "Choose at least one sample."
 BAD_SDS = "Standard deviations: enter a number above 0."
 NO_NAME = "Name the label column."
 INCLUDED = "included"
@@ -548,7 +548,7 @@ class _LabelsPage:
         y = self.menu[second][_opening_measure(list(self.menu[second]))]
         return _Gates(x, y, False, False, [])
 
-    def picked(self, threshold: _Threshold) -> npt.NDArray[np.bool_]:
+    def chosen(self, threshold: _Threshold) -> npt.NDArray[np.bool_]:
         if not self.samples or self.sample_ids is None:
             return np.ones(len(self.table), dtype=bool)
         return self.sample_ids.loc[self.table.index].isin(threshold.samples).to_numpy(dtype=bool)
@@ -557,10 +557,10 @@ class _LabelsPage:
         feature = threshold.feature
         if feature is None or feature not in self.table.columns:
             return np.array([], dtype=np.float64), 0, 0
-        picked = self.picked(threshold)
-        chosen = self.table[feature].to_numpy(dtype=np.float64, na_value=np.nan)[picked]
+        chosen_mask = self.chosen(threshold)
+        chosen = self.table[feature].to_numpy(dtype=np.float64, na_value=np.nan)[chosen_mask]
         finite = chosen[np.isfinite(chosen)]
-        return finite, len(self.table) - int(picked.sum()), int(chosen.size - finite.size)
+        return finite, len(self.table) - int(chosen_mask.sum()), int(chosen.size - finite.size)
 
     async def suggestions_for(self, threshold: _Threshold) -> Suggestions:
         if not _good_sds(threshold.sds) or (self.samples and not threshold.samples):
@@ -826,7 +826,7 @@ class _LabelsPage:
         if ticket != self.ticket:
             return None, "", "", HISTOGRAM_CONFIG
         self.show_suggestions(suggestions)
-        values, not_picked, no_value = self.threshold_values(threshold)
+        values, not_chosen, no_value = self.threshold_values(threshold)
         feature = self.cells.features.get(threshold.feature or "")
         title = feature.title if feature is not None else _text(threshold.feature)
         try:
@@ -840,7 +840,7 @@ class _LabelsPage:
             len(self.cells.table),
             covered=self.covered,
             filtered=self.filtered,
-            not_picked=not_picked,
+            not_chosen=not_chosen,
             no_value=no_value,
             beyond_sds=beyond,
             sds=threshold.sds,
@@ -852,7 +852,7 @@ class _LabelsPage:
         assert gates is not None
         missing = [column for column in (gates.x, gates.y) if column not in self.table.columns]
         if missing:
-            return None, "", f'The cells have no column "{missing[0]}". Pick another feature.', GATES_CONFIG
+            return None, "", f'The cells have no column "{missing[0]}". Choose another feature.', GATES_CONFIG
         self.guide_lines = await self.guides_for(gates) if self.suggest else None
         classes = self.classes
         if classes is None:

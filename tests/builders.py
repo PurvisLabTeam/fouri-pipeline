@@ -273,7 +273,7 @@ def subsampled(exp: Experiment, rows: Sequence[int], key: str, *, cell_table: bo
             "dims": dims,
             "top_n": len(features),
             "settings": {"knn": 5},
-            "picked": features,
+            "chosen": features,
             "samples": sorted(int(sample) for sample in adata.obs["sample_ID"].unique()),
             "ranking_k": 10,
             "seed": 42,

@@ -194,7 +194,7 @@ def step_status(exp: Experiment, step: Step | str, wells: Sequence[str] | None =
 
     Otherwise, the state is `COMPLETE` when every round is done, `PARTIAL` when some rounds are
     done, and `NOT_STARTED` when no round is done. A `step` that is not a `Step` value raises
-    `ValueError`. A well not in `well_list` raises `ValueError` from `Experiment.pick_wells`. A
+    `ValueError`. A well not in `well_list` raises `ValueError` from `Experiment.choose_wells`. A
     missing `info_exp.csv` file raises `FileNotFoundError`.
 
     Parameters
@@ -221,7 +221,7 @@ def step_status(exp: Experiment, step: Step | str, wells: Sequence[str] | None =
         raise ValueError(f"{step} is not a per-well step; use experiment_status for it.")
     rounds = read_info_file(exp)
     check = _CHECKS[step]
-    return {well: check(exp, well, rounds) for well in exp.pick_wells(wells)}
+    return {well: check(exp, well, rounds) for well in exp.choose_wells(wells)}
 
 
 def experiment_status(exp: Experiment) -> dict[Step, OutputStatus]:

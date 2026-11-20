@@ -41,7 +41,7 @@ VALUES = {Values.MEASURED.value: "Measurements", Values.ZSCORES.value: "Z-scores
 CORRECTED = "ComBat-corrected z-scores"
 ALL_FEATURES = "All features"
 SUBSAMPLED_ONLY = "With embeddings, the export holds only the subsampled cells."
-PICK_FEATURE = "Pick at least one feature."
+CHOOSE_FEATURE = "Choose at least one feature."
 FILTERS_USED = "The cell table was built with the filters: {names}."
 NO_FILTERS_USED = "The cell table was built with no filters."
 NO_RECORD = "The run record doesn't say which filters built the cell table."
@@ -146,7 +146,7 @@ class _ExportPage:
                 .props("use-chips")
                 .classes("w-full")
             )
-            self.feature_problem = ui.label(PICK_FEATURE).classes("text-xs text-negative -mt-1")
+            self.feature_problem = ui.label(CHOOSE_FEATURE).classes("text-xs text-negative -mt-1")
             self.picked_embeddings = (
                 ui.select(
                     self.embeddings,
@@ -212,7 +212,7 @@ class _ExportPage:
         if problem is not None:
             return problem
         if not self.all_features.value and not self.chosen_features():
-            return PICK_FEATURE
+            return CHOOSE_FEATURE
         return self.count_problem
 
     def settings(self) -> dict[str, Any]:

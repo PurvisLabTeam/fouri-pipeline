@@ -1,4 +1,4 @@
-"""The Run page: pick the steps, the wells and each step's settings, run them, and follow the run.
+"""The Run page: choose the steps, the wells and each step's settings, run them, and follow the run.
 
 The page never runs a step: it starts a ``Run``, whose steps are programs of their own, and shows
 what they report. The run's progress is read by the app's own timer, so leaving the page leaves
@@ -441,16 +441,16 @@ def _shown_values(step: Step, kept: dict[str, Any]) -> dict[str, Any]:
 def _content(exp: Experiment) -> None:
     wells = sorted({normalize_well(well) for well in exp.well_list}, key=plate_sort_key)
     kept = kept_choices("run")
-    was_picked = kept.get("picked", {})
+    was_chosen = kept.get("chosen", {})
     was_ticked = kept.get("ticked", {})
     was_overwritten = kept.get("overwrite", {})
     was_set = kept.get("values", {})
-    picked = {well: was_picked.get(well, True) for well in wells}
+    well_choices = {well: was_chosen.get(well, True) for well in wells}
     ticked = {step: was_ticked.get(step, False) for step in RUN_PAGE_STEPS}
     overwrite = {step: was_overwritten.get(step, False) for step in RUN_PAGE_STEPS}
     values = {step: _shown_values(step, was_set.get(step, {})) for step in RUN_PAGE_STEPS}
     workers = kept.get("workers", {"count": 0})
-    kept.update(picked=picked, ticked=ticked, overwrite=overwrite, values=values, workers=workers)
+    kept.update(chosen=well_choices, ticked=ticked, overwrite=overwrite, values=values, workers=workers)
 
     async def start() -> None:
         if run_going():
@@ -459,9 +459,9 @@ def _content(exp: Experiment) -> None:
         if not chosen:
             ui.notify("Tick at least one step.", type="warning")
             return
-        wells_picked = [well for well, on in picked.items() if on]
-        if not wells_picked and any(step in PER_WELL_STEPS for step in chosen):
-            ui.notify("Pick at least one well.", type="warning")
+        chosen_wells = [well for well, on in well_choices.items() if on]
+        if not chosen_wells and any(step in PER_WELL_STEPS for step in chosen):
+            ui.notify("Choose at least one well.", type="warning")
             return
         on_cpu = False
         images: int | None = None  # Segment nuclei's, for the question and its time left
@@ -470,7 +470,7 @@ def _content(exp: Experiment) -> None:
                 ui.notify(STILL_CHECKING, type="warning")
                 return
             try:
-                images = images_to_segment(exp, wells_picked, overwrite=overwrite[Step.SEGMENT])
+                images = images_to_segment(exp, chosen_wells, overwrite=overwrite[Step.SEGMENT])
             except (OSError, ValueError) as error:
                 if STATE.gpu is None:  # the question needs the count
                     ui.notify(f"The run could not start: {error}", type="negative")
@@ -514,7 +514,7 @@ def _content(exp: Experiment) -> None:
         if Step.CONVERT in chosen:
             try:
                 saved = load_config(exp.config_path, announce=False)
-                changed = changed_wells(saved, wells_picked)
+                changed = changed_wells(saved, chosen_wells)
             except (OSError, ValueError) as error:
                 ui.notify(f"The run could not start: {error}", type="negative")
                 return
@@ -525,7 +525,7 @@ def _content(exp: Experiment) -> None:
         requests = [
             StepRequest(
                 step,
-                wells_picked if step in PER_WELL_STEPS else None,
+                chosen_wells if step in PER_WELL_STEPS else None,
                 settings_for(step, values[step], overwrite=overwrite[step], workers=workers["count"] or None),
                 images=images if step == Step.SEGMENT else None,
             )
@@ -560,7 +560,7 @@ def _content(exp: Experiment) -> None:
             with ui.column().classes("gap-0"):
                 ui.label("Steps").classes(SECTION_TITLE)
                 ui.label("Wells already done are skipped unless Overwrite is on.").classes("text-sm muted")
-            wells_card(exp, picked)
+            wells_card(exp, well_choices)
             ui.select(WORKER_CHOICES, label="Wells processed in parallel").bind_value(workers, "count").classes("w-80")
             for badge, step in enumerate(RUN_PAGE_STEPS, start=1):
                 _step_card(exp, badge, step, ticked, overwrite, values[step])

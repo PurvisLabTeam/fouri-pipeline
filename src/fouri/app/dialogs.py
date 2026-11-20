@@ -1,4 +1,4 @@
-"""Picking a file or a folder on this PC.
+"""Choosing a file or a folder on this PC.
 
 In the app's own window this opens the system's file dialog. In a browser tab a page cannot
 learn a file's path, so an in-app dialog lists this PC's folders instead.
@@ -36,10 +36,10 @@ def _named_file(folder: Path, name: str | None) -> Path | None:
 
 
 async def _listing_dialog(start: Path, *, suffix: str | None, name: str | None = None) -> Path | None:
-    """List folders, and ``suffix`` files when picking a file; return the pick or None.
+    """List folders, and ``suffix`` files when choosing a file; return the choice or None.
 
     The box at the top shows the folder listed. Enter on a path typed there goes to that folder,
-    or picks a ``suffix`` file; a path without a drive or root is read against the folder listed.
+    or chooses a ``suffix`` file; a path without a drive or root is read against the folder listed.
     """
     here = start
     with ui.dialog() as dialog, ui.card().classes("w-[560px]"):
@@ -109,12 +109,12 @@ async def _pick(start: str | Path, *, suffix: str | None, name: str | None = Non
 
 
 async def pick_file(start: str | Path, *, suffix: str, name: str | None = None) -> Path | None:
-    """Return a ``suffix`` file picked in a dialog opened at ``start``, or None if canceled."""
+    """Return a ``suffix`` file chosen in a dialog opened at ``start``, or None if canceled."""
     return await _pick(start, suffix=suffix, name=name)
 
 
 async def pick_folder(start: str | Path) -> Path | None:
-    """Return a folder picked in a dialog opened at ``start``, or None if canceled."""
+    """Return a folder chosen in a dialog opened at ``start``, or None if canceled."""
     return await _pick(start, suffix=None)
 
 
