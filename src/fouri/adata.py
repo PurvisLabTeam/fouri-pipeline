@@ -65,7 +65,7 @@ def is_current_subsample(table_uns: Mapping[str, Any], subsample_uns: Mapping[st
 
     Compares the cell table id in `table_uns["cell_table"]["id"]` with the id in
     `subsample_uns["subsample"]["cell_table"]`, copied when the subsample was drawn
-    (`fouri.embedding.cut_subsample`).
+    (`fouri.embedding.draw_subsample`).
 
     Parameters
     ----------

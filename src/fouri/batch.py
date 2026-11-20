@@ -1,4 +1,93 @@
-"""@TODO."""
+"""Batch effect metrics and ComBat batch correction for the Batch effects step.
+
+`correct_batches` is the Batch effects step. `batch_labels` and `condition_labels` return the batch
+and the condition of each cell. `conditions_in_batches`, `used_conditions`, `condition_shares`,
+`uneven_conditions`, and `batch_groups` describe the spread of the conditions over the batches.
+`batch_metrics` computes the batch effect metrics. `why_not_combat` returns the message refusing
+batch correction. `combat` corrects values with ComBat. `log_columns` lists the features
+log-transformed before ComBat. `default_keep` lists the condition columns kept by default.
+
+Notes
+-----
+A "condition" is an experimental condition: a group of cells sharing the value of each independent
+variable in the experiment (e.g., drug, dose, treatment time). Differences between conditions are
+biological variation. Differences between batches (e.g., replicates) of the same condition are the
+batch effect. This includes technical variation, such as differences in staining or imaging between
+wells. The batch effect metrics measure the differences between batches within each condition.
+ComBat adjusts the mean and variance of each feature in each batch, with the conditions as
+covariates, and keeps the differences between conditions (`combat`).
+
+The kept columns are `.obs` columns that identify the condition, given as `keep`. These columns are
+the biology to "keep" (avoid correcting out) on the Batch effects page (defaults to the condition
+columns, `default_keep`). The condition of a cell is the cell's values in the kept columns, joined
+by a separator (`CONDITION_JOIN`) in the order of kept columns (e.g., `DMSO · 24` for the kept
+columns `treatment` and `treatment time`). A missing value, empty text, or whitespace-only text is
+considered a blank value. A cell with a blank value in a kept column does not have a condition.
+Without any kept columns, every cell has the condition `NO_CONDITION`.
+
+A condition is used when the condition has cells in two or more batches. The used cells are the
+cells of a used condition that have a batch. Two batches are linked when a used condition has cells
+in both. Natural order sorts numbers by value and text regardless of case (e.g., `B9` < `B10`).
+
+`correct_batches` adds the layer `fouri.io.COMBAT_LAYER` and `.uns["batch_effects"]` to the
+`standard_adata.h5ad` file (`fouri.adata`). The layer holds the ComBat-corrected value of each `.X`
+feature for each cell, as float64, z-scored with the means and SDs used for `.X`. The layer is NaN
+for every cell other than the included used cells. When the `standard_adata_sub.h5ad` file was drawn
+from the current cell table, `correct_batches` also writes the layer to that file, each row matched
+by `well` and `label`. Build cell table writes the `standard_adata.h5ad` file without either and
+removes the layer from the `standard_adata_sub.h5ad` file (`fouri.adata.build_adata`).
+
+`.uns["batch_effects"]` has the keys:
+
+- `batch`: the batch column (e.g., `well`).
+- `keep`: the kept columns, in the order given.
+- `log_transformed`: the features log-transformed with `numpy.log1p` before ComBat, in `log_columns`
+  order. Empty when the `log_intensities` parameter of `correct_batches` is False, or when `.var`
+  has no channel feature with a measure in `LOG_MEASURES`.
+- `conditions`: the used conditions, in natural order.
+- `left_out`: the conditions that only have a single batch, in descending order of cell count.
+- `blank_wells`: a dict of the wells with cells left out due to a blank value in the batch column
+  or in a kept column. The dict is keyed by well, in plate order (row then column). Each value is
+  the number of the well's included cells that were left out of the correction (e.g.,
+  `{"E02": 1840, "E09": 1532}`).
+- `groups`: the groups of linked batches (`batch_groups`) as a dict of lists with keys:
+    - `batches`: the batches of every group, in group order.
+    - `values`: the 0-based group number of each batch in `batches`.
+    - e.g., `{"batches": ["B02", "C02", "B09", "E02"], "values": [0, 0, 1, 1]}`
+- `shares`: the share of each batch's used cells in each used condition (`condition_shares`) as a
+  dict with keys:
+    - `batches`: the batch of each row of `values`.
+    - `conditions`: the used condition of each column of `values`.
+    - `values`: the shares, shaped as (batches, conditions).
+    - e.g., for the batch `plate row`, `{"batches": ["B", "C"], "conditions": ["DMSO", "nutlin"],
+      "values": [[0.5, 0.5], [0.6, 0.4]]}`
+- `adjustment`: the mean of each batch's used cells' corrected z-score minus the `.X` z-score of
+  each feature, as a dict with keys:
+    - `batches`: the batch of each row of `values`, in natural order.
+    - `features`: the feature of each column of `values`.
+    - `values`: the mean adjustments, shaped (batches, features).
+    - e.g., `{"batches": ["B02", "C02"], "features": ["R1_pRB_nuc_mean"],
+      "values": [[0.12], [-0.11]]}`
+- `uneven`: the conditions spread unevenly over the batches (`uneven_conditions`), one row per
+  condition with the condition, the batch with the lowest share, and the batch with the highest
+  share.
+- `before`, `after`, and `reference`: the batch effect metrics (`BatchMetrics`) on `.X`, on the
+  corrected z-scores, and on the reference correction (`correct_batches`).
+
+Each of `before`, `after`, and `reference` is a dict with the keys:
+
+- `batch_median`, `features_over`, `chance`, `top`, `classifier`, and `condition_median`: the
+  `BatchMetrics` fields of the same name. `classifier` and `condition_median` are absent when None.
+- `classifier_by_condition` and `chance_by_condition`: the `BatchMetrics` fields with the same
+  names, as dicts with the keys:
+    - `conditions`: the condition of each entry of `values`.
+    - `values`: the balanced accuracy, or the chance, of each condition.
+    - e.g., `{"conditions": ["DMSO", "nutlin"], "values": [0.58, 0.61]}`
+- `features` and `shares`: the features and the share of variance explained by batch for each
+  feature (`BatchMetrics.shares`).
+
+anndata reads each list back as an array.
+"""
 
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -33,6 +122,32 @@ LOG_MEASURES: Final[tuple[str, ...]] = ("nuc_mean", "ring_mean", "total_nuc_prot
 
 @dataclass(frozen=True)
 class BatchMetrics:
+    """Batch effect metrics computed on the used cells by `batch_metrics`.
+
+    Attributes
+    ----------
+    shares : pd.Series
+        The share of variance explained by batch for each feature, indexed by feature name.
+    batch_median : float
+        The median of `shares` over the features.
+    features_over : int
+        The number of features with a share above `SHARE_OVER`.
+    classifier : float | None
+        The balanced accuracy of a random forest predicting the batch of each cell. None when no
+        condition is scored.
+    chance : float
+        The balanced accuracy expected by chance.
+    classifier_by_condition : pd.Series
+        The balanced accuracy of the random forest for each scored condition, indexed by condition.
+    chance_by_condition : pd.Series
+        The balanced accuracy expected by chance for each scored condition, indexed by condition.
+    condition_median : float | None
+        The median over the features of the share of variance explained by condition. None with a
+        single used condition.
+    top : list[str]
+        The `TOP_FEATURES` features with the largest shares, in descending order of share.
+    """
+
     shares: pd.Series
     batch_median: float
     features_over: int
@@ -45,13 +160,39 @@ class BatchMetrics:
 
 
 def log_columns(var: pd.DataFrame) -> list[str]:
-    """@TODO."""
+    """List the channel features of `var` with a measure in `LOG_MEASURES`, in row order."""
     mask = (var["kind"] == "channel") & (var["measure"].isin(LOG_MEASURES))
     return var[mask].index.to_list()
 
 
 def batch_labels(obs: pd.DataFrame, batch: str) -> pd.Series:
-    """@TODO."""
+    """Return the batch of each cell as text.
+
+    `PLATE_ROW` gives the plate row of the cell's well (e.g., `B`). `PLATE_COLUMN` gives the plate
+    column of the cell's well, without zero padding (e.g., `2`). Any other `batch` names a column of
+    `obs` (e.g., `well`), whose values are read as text. A blank value gives a missing batch. For
+    `PLATE_ROW` and `PLATE_COLUMN`, `fouri.metadata.normalize_well` raises `ValueError` for a `well`
+    value that is not a valid well name.
+
+    Parameters
+    ----------
+    obs : pd.DataFrame
+        The cell table, one row per cell (e.g., the `.obs` of the `standard_adata.h5ad` file). Must
+        have a `well` column.
+    batch : str
+        The batch: `PLATE_ROW`, `PLATE_COLUMN`, or the name of a column of `obs`.
+
+    Returns
+    -------
+    pd.Series
+        The batch of each cell, with the index of `obs`, named `batch`.
+
+    Raises
+    ------
+    ValueError
+        If `batch` is not `PLATE_ROW` or `PLATE_COLUMN` and `obs` does not have a column named
+        `batch`. The message names the column.
+    """
     wells = obs["well"].astype("string")
     present = list(dict.fromkeys(wells))
     if batch == PLATE_ROW:
@@ -62,18 +203,40 @@ def batch_labels(obs: pd.DataFrame, batch: str) -> pd.Series:
         try:
             labels = obs[batch].astype("string")
         except KeyError as e:
-            raise ValueError(f"The cells table has no column named '{batch}'.") from e
+            raise ValueError(f"The cell table has no column named '{batch}'.") from e
         return labels.mask(_blank(labels)).rename(batch)
 
 
 def condition_labels(obs: pd.DataFrame, keep: Sequence[str]) -> pd.Series:
-    """@TODO."""
+    """Return the condition of each cell, from the values of the kept columns.
+
+    The values of the columns in `keep` are read as text and joined in the order of `keep`,
+    separated by `CONDITION_JOIN`. A cell with a blank value in any kept column has a missing
+    condition. With `keep` empty, every cell has the condition `NO_CONDITION`.
+
+    Parameters
+    ----------
+    obs : pd.DataFrame
+        The cell table, one row per cell (e.g., the `.obs` of the `standard_adata.h5ad` file).
+    keep : Sequence[str]
+        The kept columns.
+
+    Returns
+    -------
+    pd.Series
+        The condition of each cell, with the index of `obs`.
+
+    Raises
+    ------
+    ValueError
+        If `obs` does not have a column in `keep`. The message names the missing columns.
+    """
     if len(keep) == 0:
         return pd.Series(NO_CONDITION, index=obs.index)
     missing = [col for col in keep if col not in obs.columns]
     if missing:
         raise ValueError(
-            f"The cells table does not have the following condition column(s): {', '.join(f'{m}' for m in missing)}"
+            f"The cell table does not have the following condition column(s): {', '.join(f'{m}' for m in missing)}"
         )
     selected = obs[keep].astype("string")
     selected = selected.apply(lambda column: column.mask(_blank(column)))
@@ -89,7 +252,23 @@ def _known(conditions: pd.Series, batches: pd.Series) -> pd.Series:
 
 
 def conditions_in_batches(conditions: pd.Series, batches: pd.Series) -> pd.DataFrame:
-    """@TODO."""
+    """Return the batches of each condition and whether the condition is used.
+
+    A cell with a missing condition or a missing batch is excluded.
+
+    Parameters
+    ----------
+    conditions : pd.Series
+        The condition of each cell (`condition_labels`).
+    batches : pd.Series
+        The batch of each cell (`batch_labels`), with the index of `conditions`.
+
+    Returns
+    -------
+    pd.DataFrame
+        One row per condition, in natural order, with the columns `condition`, `batches` (a list of
+        the condition's batches, in natural order), and `usable` (True for a used condition).
+    """
     known = _known(conditions, batches)
     by_conditions = batches[known].groupby(conditions[known]).unique()
 
@@ -105,6 +284,23 @@ def conditions_in_batches(conditions: pd.Series, batches: pd.Series) -> pd.DataF
 
 
 def used_conditions(conditions: pd.Series, batches: pd.Series) -> tuple[pd.DataFrame, npt.NDArray[np.bool]]:
+    """Return the used conditions and whether each cell is a used cell.
+
+    Parameters
+    ----------
+    conditions : pd.Series
+        The condition of each cell (`condition_labels`).
+    batches : pd.Series
+        The batch of each cell (`batch_labels`), with the index of `conditions`.
+
+    Returns
+    -------
+    used : pd.DataFrame
+        One row per used condition, in natural order, with the columns `condition` and `batches` of
+        `conditions_in_batches`.
+    mask : npt.NDArray[np.bool]
+        True for each used cell, in the order of `conditions`.
+    """
     in_batches = conditions_in_batches(conditions, batches)
     usable = in_batches[in_batches["usable"]]
     usable = usable.reset_index(drop=True)
@@ -114,7 +310,30 @@ def used_conditions(conditions: pd.Series, batches: pd.Series) -> tuple[pd.DataF
 
 
 def condition_shares(conditions: pd.Series, batches: pd.Series) -> pd.DataFrame:
-    """@TODO."""
+    """Return the share of each batch's used cells in each used condition.
+
+    The share of a condition in a batch is the fraction of that batch's used cells that are in the
+    condition (e.g., 0.6 when 600 of a batch's 1,000 used cells are in the condition).
+
+    Parameters
+    ----------
+    conditions : pd.Series
+        The condition of each cell (`condition_labels`).
+    batches : pd.Series
+        The batch of each cell (`batch_labels`), with the index of `conditions`.
+
+    Returns
+    -------
+    pd.DataFrame
+        The shares, one row per batch with used cells and one column per used condition, both in
+        natural order. The shares of a row sum to 1. NaN where the condition has no cell in the
+        batch. The index is named `batch`.
+
+    Notes
+    -----
+    The shares of a batch sum to 1, and a condition with no used cells in the batch has the share
+    NaN.
+    """
     _, mask = used_conditions(conditions, batches)
     cond_masked = conditions[mask]
     batches_masked = batches[mask]
@@ -128,7 +347,24 @@ def condition_shares(conditions: pd.Series, batches: pd.Series) -> pd.DataFrame:
 
 
 def uneven_conditions(shares: pd.DataFrame) -> list[tuple[str, str, str]]:
-    """@TODO."""
+    """List the conditions spread unevenly over the batches.
+
+    A condition is spread unevenly when the condition's lowest share among the batches is under half
+    the condition's highest share. A NaN share counts as 0. Of two batches with the same share, the
+    first in row order is named.
+
+    Parameters
+    ----------
+    shares : pd.DataFrame
+        The share of each batch's used cells in each used condition, as returned by
+        `condition_shares`.
+
+    Returns
+    -------
+    list[tuple[str, str, str]]
+        The condition, the batch with the lowest share, and the batch with the highest share, for
+        each condition spread unevenly, in column order.
+    """
     result = []
     for condition, column_shares in shares.fillna(0.0).items():
         condition = str(condition)
@@ -143,7 +379,29 @@ def uneven_conditions(shares: pd.DataFrame) -> list[tuple[str, str, str]]:
 
 
 def batch_groups(conditions: pd.Series, batches: pd.Series) -> list[list[str]]:
-    """@TODO."""
+    """Return the groups of linked batches.
+
+    Parameters
+    ----------
+    conditions : pd.Series
+        The condition of each cell (`condition_labels`).
+    batches : pd.Series
+        The batch of each cell (`batch_labels`), with the index of `conditions`.
+
+    Returns
+    -------
+    list[list[str]]
+        The batches of each group, in natural order. The groups are sorted in natural order of each
+        group's first batch.
+
+    Notes
+    -----
+    Two batches are in the same group when they are linked either directly or through other batches.
+    For example, with the batch `plate row`, when the DMSO condition has cells in rows B and C, and
+    nutlin has cells in rows C and E, rows B, C, and E form one group, even though no condition has
+    cells in both B and E. `combat` corrects each group separately. A batch without any used cells
+    is not in any group.
+    """
     used, _ = used_conditions(conditions, batches)
     groups: list[set[str]] = []
     for row in used["batches"]:
@@ -160,7 +418,41 @@ def batch_groups(conditions: pd.Series, batches: pd.Series) -> list[list[str]]:
 def batch_metrics(
     values: npt.NDArray[np.float64], features: Sequence[str], conditions: pd.Series, batches: pd.Series
 ) -> BatchMetrics | None:
-    """@TODO."""
+    """Compute the batch effect metrics of the used cells, or None when no condition is used.
+
+    The metrics are computed within each used condition, then averaged over the conditions, each
+    condition weighted by the condition's number of used cells:
+
+    - `shares`: for each feature, the between-batch sum of squares over the total sum of squares. 0
+      for a feature whose total sum of squares is 0.
+    - `classifier`: the balanced accuracy of a random forest of `CLASSIFIER_TREES` trees predicting
+      the batch of each cell, averaged over `CLASSIFIER_FOLDS` shuffled stratified folds, with
+      `random_state` 0 for the forest and the folds. At most `CLASSIFIER_CELLS` cells of the
+      condition are drawn at random (`numpy.random.default_rng(0)`). A condition is scored only when
+      every batch has at least `CLASSIFIER_FOLDS` cells drawn. Only the scored conditions are
+      averaged.
+    - `chance`: 1 over the condition's number of batches. Only the scored conditions are averaged.
+      When no condition is scored, every used condition is averaged.
+
+    `condition_median` is the median over the features of the between-condition sum of squares over
+    the total sum of squares, computed over every used cell.
+
+    Parameters
+    ----------
+    values : npt.NDArray[np.float64]
+        The value of each feature for each cell, shaped (cells, features).
+    features : Sequence[str]
+        The feature names, one per column of `values`.
+    conditions : pd.Series
+        The condition of each cell (`condition_labels`), in the row order of `values`.
+    batches : pd.Series
+        The batch of each cell (`batch_labels`), with the index of `conditions`.
+
+    Returns
+    -------
+    BatchMetrics | None
+        The metrics. None when no condition is used.
+    """
     used, is_used = used_conditions(conditions, batches)
     if used.empty:
         return None
@@ -239,7 +531,26 @@ def _share_explained(values: npt.NDArray[np.float64], groups: npt.NDArray[Any]) 
 
 
 def _classifier_accuracy(values: npt.NDArray[np.float64], batches: npt.NDArray[Any]) -> float | None:
-    """@TODO."""
+    """Return the balanced accuracy of a random forest predicting batch, or None when not scored.
+
+    At most `CLASSIFIER_CELLS` cells are drawn at random without replacement
+    (`numpy.random.default_rng(0)`). The random forest (`sklearn.ensemble.RandomForestClassifier`)
+    has `CLASSIFIER_TREES` trees. The balanced accuracy is averaged over `CLASSIFIER_FOLDS` shuffled
+    stratified folds. The forest and the folds use `random_state` 0.
+
+    Parameters
+    ----------
+    values : npt.NDArray[np.float64]
+        The value of each feature for each cell, shaped (cells, features).
+    batches : npt.NDArray[Any]
+        The batch of each cell, in the row order of `values`.
+
+    Returns
+    -------
+    float | None
+        The mean balanced accuracy over the folds. None when a batch has fewer than
+        `CLASSIFIER_FOLDS` cells drawn.
+    """
     from sklearn.ensemble import RandomForestClassifier
     from sklearn.model_selection import StratifiedKFold, cross_val_score
 
@@ -266,7 +577,23 @@ def _classifier_accuracy(values: npt.NDArray[np.float64], batches: npt.NDArray[A
 
 
 def why_not_combat(conditions: pd.Series, batches: pd.Series) -> str | None:
-    """@TODO."""
+    """Return the message refusing batch correction when no condition is used, or None.
+
+    The message names the batch by `batches.name` and states that differences between batches cannot
+    be separated from biological differences.
+
+    Parameters
+    ----------
+    conditions : pd.Series
+        The condition of each cell (`condition_labels`).
+    batches : pd.Series
+        The batch of each cell (`batch_labels`), with the index of `conditions`, named as the batch.
+
+    Returns
+    -------
+    str | None
+        The message. None when at least one condition is used.
+    """
     batch_name = str(batches.name)
     usable, _ = used_conditions(conditions, batches)
     if usable.empty:
@@ -295,7 +622,43 @@ def _combat_group(
 
 
 def combat(values: npt.NDArray[np.float64], batches: pd.Series, conditions: pd.Series) -> npt.NDArray[np.float64]:
-    """@TODO."""
+    """Correct the used cells' values with ComBat, separately for each group of linked batches.
+
+    Runs `scanpy.pp.combat` on the used cells of each group (`batch_groups`). The conditions are
+    passed as dummy-coded covariates: one indicator column for each condition of the group except
+    the first in sorted order. No covariate is passed for a group with a single condition.
+
+    Parameters
+    ----------
+    values : npt.NDArray[np.float64]
+        The value of each feature for each cell, shaped (cells, features).
+    batches : pd.Series
+        The batch of each cell (`batch_labels`), in the row order of `values`.
+    conditions : pd.Series
+        The condition of each cell (`condition_labels`), with the index of `batches`.
+
+    Returns
+    -------
+    npt.NDArray[np.float64]
+        The corrected values, shaped as `values`. NaN in every row other than the rows of the used
+        cells.
+
+    Notes
+    -----
+    Within a group, ComBat estimates the batch effects and condition effects together. In the
+    example given in `batch_groups`, the difference between rows B and C is estimated on the DMSO
+    cells, the difference between rows C and E on the nutlin cells, and the effect of nutlin on the
+    cells of row C, which has both conditions. The differences between conditions are kept when a
+    batch shifts every condition by the same amount (ComBat's model assumes that there is no
+    interaction between batch and condition). A difference between conditions that varies between
+    batches is partly removed as a batch effect. A lower `BatchMetrics.condition_median` after the
+    correction than before indicates that differences between conditions were removed by the
+    correction.
+
+    Two groups have no condition in common, so a difference between the groups cannot be separated
+    from a difference between conditions. Each group is corrected on its own and the difference
+    between the groups is left as is.
+    """
     _, mask = used_conditions(conditions, batches)
     groups = batch_groups(conditions, batches)
     result = np.full(values.shape, np.nan, dtype=np.float64)
@@ -310,7 +673,75 @@ def combat(values: npt.NDArray[np.float64], batches: pd.Series, conditions: pd.S
 def correct_batches(
     exp: Experiment, batch: str, keep: Sequence[str] | None = None, log_intensities: bool = True
 ) -> None:
-    """@TODO."""
+    """Correct batch effects in the cell table with ComBat and write the corrected z-scores.
+
+    Reads the `standard_adata.h5ad` file and corrects the included cells. Every cell counts as
+    included when `.obs` does not have an `included` column. The batch of each cell is read with
+    `batch_labels` and the condition with `condition_labels`. `batch_labels` and `condition_labels`
+    raise `ValueError` for a batch column or a kept column that `.obs` does not have. A cell with a
+    blank value in the batch column or in a kept column is left out of the metrics and the
+    correction. The wells with such cells are reported for each column, with the number of cells.
+    The conditions that are not used are left out and reported with the number of cells. With more
+    than one group of linked batches (`batch_groups`), each group is corrected separately and the
+    groups are reported.
+
+    ComBat (`combat`) runs on the included cells' values in the `fullest_df.csv` file for the
+    features of `.X`, matched to the cells of `standard_adata.h5ad` by `well` and `label`. With
+    `log_intensities`, `numpy.log1p` is applied to the features of `log_columns` before ComBat and
+    `numpy.expm1` after. The derived features of `.X` (kind `derived` in `.var`) are then recomputed
+    from the formulas in `.uns["derived_features"]`, in order, with `pandas.DataFrame.eval`. The
+    formulas use the corrected values and the original values of the other columns of
+    `fullest_df.csv`. A formula whose name is not a derived feature of `.X` is computed for use by
+    later formulas only. A recomputed value that is NaN or infinite keeps ComBat's corrected value.
+    A formula that raises `UndefinedVariableError` or `KeyError` is passed over. A derived feature
+    of `.X` with such a formula keeps ComBat's corrected value for every cell. The number of cells
+    that keep ComBat's corrected value is reported for each derived feature. Other errors in a
+    formula are raised by `pandas.DataFrame.eval` (e.g., `SyntaxError`). Each feature is then
+    z-scored with the mean and the sample SD of the included cells' values in `fullest_df.csv`, as
+    for `.X`.
+
+    The batch effect metrics (`batch_metrics`) are computed on `.X` (before), on the corrected
+    z-scores (after), and on a reference. The reference is ComBat run on the same values with the
+    batches shuffled within each used condition (`numpy.random.default_rng(0)`), converted to
+    z-scores as above without a report, and scored against the shuffled batches. Each condition
+    spread unevenly over the batches (`uneven_conditions`) is reported. A before `classifier` at
+    most `NEAR_CHANCE` above `chance` is reported with the statement that batch correction is not
+    recommended. The correction continues after these reports.
+
+    Writes the corrected z-scores to the layer `fouri.io.COMBAT_LAYER` and the record of the
+    correction to `.uns["batch_effects"]` of the `standard_adata.h5ad` file. Then, when the
+    `standard_adata_sub.h5ad` file exists and was drawn from the current cell table
+    (`fouri.adata.is_current_subsample`), writes the same layer to the subsample, each row matched
+    by `well` and `label`. A subsample drawn from an earlier cell table, or without a cell table id,
+    is unchanged. Reports after the write that the corrected values were not written to the
+    subsample. The layout of the layer and of `.uns["batch_effects"]` is in the module's `Notes`.
+    Reports the number of cells corrected, the before and after `batch_median`, `features_over`,
+    `classifier`, and `condition_median`, the reference's `classifier`, and the `chance`.
+
+    `fouri.adata.check_subsample` raises `ValueError` when the subsample exists and the cell table
+    does not have a cell table id. A cell (`well` and `label`) or an `.X` feature of
+    `standard_adata.h5ad` that `fullest_df.csv` does not have raises `ValueError`, with a message
+    saying to run Build cell table again. A missing `standard_adata.h5ad` or `fullest_df.csv` file
+    raises `FileNotFoundError`. Every refusal occurs before a file is written.
+
+    Parameters
+    ----------
+    exp : Experiment
+        The Experiment that holds the cell table files.
+    batch : str
+        The batch, as taken by `batch_labels`: `PLATE_ROW`, `PLATE_COLUMN`, or an `.obs` column
+        (e.g., `well`).
+    keep : Sequence[str] | None, default=None
+        The kept columns of `.obs`. None for `default_keep(exp)`. Empty puts every cell in the
+        condition `NO_CONDITION`.
+    log_intensities : bool, default=True
+        If True, the features of `log_columns` are log-transformed with `numpy.log1p` before ComBat.
+
+    Raises
+    ------
+    ValueError
+        If no condition is used (`why_not_combat`). The message names the batch.
+    """
     adata_path = io.adata_path(exp)
     cells = ad.read_h5ad(adata_path)
     included = (
@@ -589,6 +1020,7 @@ def _blank_wells(obs: pd.DataFrame, blank: npt.NDArray[np.bool]) -> dict[str, in
 
 
 def default_keep(exp: Experiment) -> list[str]:
+    """List the `.obs` names of the condition columns not blank in at least one well."""
     return [
         col_obs
         for col, col_obs in zip(exp.metadata_columns, metadata_obs_columns(exp), strict=True)
