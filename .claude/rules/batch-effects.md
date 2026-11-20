@@ -53,9 +53,10 @@ on the included cells (every cell when the table has no `included` column).
   ComBat's value and is counted. Any other error stops the step before any write. The reference is recomputed the
   same way, without a message.
 - Warnings, the correction continuing: a condition whose share of one batch's cells is under half its share of
-  another's (`uneven_conditions`), a used condition absent from a batch counting as a share of 0 (`condition_shares`
-  still gives it empty, and the warning, in the step and on the page, reads it as 0%); a before classifier score at
-  most `NEAR_CHANCE` (0.05) above chance.
+  another's (`uneven_conditions`), the condition compared only among the batches of its own group of linked batches
+  (`batch_groups`), never with those of another group, and a used condition absent from a batch of that group
+  counting as a share of 0 (`condition_shares` still gives it empty, and the warning, in the step and on the page,
+  reads it as 0%); a before classifier score at most `NEAR_CHANCE` (0.05) above chance.
 - Refusals, before any write: no two batches share a condition (`why_not_combat`); a `standard_adata.h5ad` without a
   cell table id, when a subsample exists (`fouri.adata.check_subsample`'s first check); a cell (well, label) or `.X`
   feature of `standard_adata.h5ad` that `fullest_df.csv` lacks, as from two Build cell table runs.

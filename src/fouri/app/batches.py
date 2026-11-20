@@ -161,6 +161,7 @@ def live_numbers(exp: Experiment, batch: str, keep: Sequence[str]) -> LiveNumber
         return LiveNumbers(len(table), used, problem, in_batches, why_not, pd.DataFrame(), [], [], None, blank_wells)
     values, features = _zscored(table[list(cells.features)])
     shares = condition_shares(conditions, batches)
+    groups = batch_groups(conditions, batches)
     return LiveNumbers(
         cells=len(table),
         used=used,
@@ -168,8 +169,8 @@ def live_numbers(exp: Experiment, batch: str, keep: Sequence[str]) -> LiveNumber
         conditions=in_batches,
         why_not=None,
         shares=shares,
-        uneven=uneven_conditions(shares),
-        groups=batch_groups(conditions, batches),
+        uneven=uneven_conditions(shares, groups),
+        groups=groups,
         metrics=batch_metrics(values, features, conditions, batches),
         blank_wells=blank_wells,
     )
