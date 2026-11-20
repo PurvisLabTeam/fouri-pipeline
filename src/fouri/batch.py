@@ -68,9 +68,9 @@ removes the layer from the `standard_adata_sub.h5ad` file (`fouri.adata.build_ad
     - `values`: the mean adjustments, shaped (batches, features).
     - e.g., `{"batches": ["B02", "C02"], "features": ["R1_pRB_nuc_mean"],
       "values": [[0.12], [-0.11]]}`
-- `uneven`: the conditions spread unevenly over the batches (`uneven_conditions`), one row per
-  condition with the condition, the batch with the lowest share, and the batch with the highest
-  share.
+- `uneven`: the conditions spread unevenly within each group of linked batches
+  (`uneven_conditions`), one row per condition. The row contains the condition, the batch with the
+  lowest share, and the batch with the highest share.
 - `before`, `after`, and `reference`: the batch effect metrics (`BatchMetrics`) on `.X`, on the
   corrected z-scores, and on the reference correction (`correct_batches`).
 
@@ -346,27 +346,38 @@ def condition_shares(conditions: pd.Series, batches: pd.Series) -> pd.DataFrame:
     return result
 
 
-def uneven_conditions(shares: pd.DataFrame) -> list[tuple[str, str, str]]:
-    """List the conditions spread unevenly over the batches.
+def uneven_conditions(shares: pd.DataFrame, groups: Sequence[Sequence[str]]) -> list[tuple[str, str, str]]:
+    """List the conditions spread unevenly within each group of linked batches.
 
-    A condition is spread unevenly when the condition's lowest share among the batches is under half
-    the condition's highest share. A NaN share counts as 0. Of two batches with the same share, the
-    first in row order is named.
+    Each condition is compared only among the batches of the condition's group of linked batches
+    (`batch_groups`). A condition is spread unevenly when the condition's lowest share among those
+    batches is under half the condition's highest share. A NaN share counts as 0. Of two batches
+    with the same share, the first in the group's order is named.
 
     Parameters
     ----------
     shares : pd.DataFrame
         The share of each batch's used cells in each used condition, as returned by
         `condition_shares`.
+    groups : Sequence[Sequence[str]]
+        The groups of linked batches, as returned by `batch_groups`
+        (e.g., `[["B02", "B09"], ["C02", "C09"]]`). Must be computed from the same conditions and
+        batches as `shares`.
 
     Returns
     -------
     list[tuple[str, str, str]]
         The condition, the batch with the lowest share, and the batch with the highest share, for
-        each condition spread unevenly, in column order.
+        each condition spread unevenly, in column order. Both batches are in the condition's group.
     """
+    group_memberships = [set(grp) for grp in groups]
     result = []
-    for condition, column_shares in shares.fillna(0.0).items():
+    for condition, column_shares in shares.items():
+        condition_shares = column_shares[~pd.isna(column_shares)]
+        batch_name = condition_shares.index[0]
+        group = list(next(grp for g, grp in enumerate(groups) if batch_name in group_memberships[g]))
+        column_shares = column_shares.loc[group]
+        column_shares = column_shares.fillna(0)
         condition = str(condition)
         lowest_batch = str(column_shares.idxmin())
         highest_batch = str(column_shares.idxmax())
@@ -704,9 +715,10 @@ def correct_batches(
     z-scores (after), and on a reference. The reference is ComBat run on the same values with the
     batches shuffled within each used condition (`numpy.random.default_rng(0)`), converted to
     z-scores as above without a report, and scored against the shuffled batches. Each condition
-    spread unevenly over the batches (`uneven_conditions`) is reported. A before `classifier` at
-    most `NEAR_CHANCE` above `chance` is reported with the statement that batch correction is not
-    recommended. The correction continues after these reports.
+    spread unevenly within the condition's group of linked batches (`uneven_conditions`) is
+    reported. A before `classifier` at most `NEAR_CHANCE` above `chance` is reported with the
+    statement that batch correction is not recommended. The correction continues after these
+    reports.
 
     Writes the corrected z-scores to the layer `fouri.io.COMBAT_LAYER` and the record of the
     correction to `.uns["batch_effects"]` of the `standard_adata.h5ad` file. Then, when the
@@ -817,7 +829,7 @@ def correct_batches(
             f"{'; '.join(f'({", ".join(grp)})' for grp in groups)}."
         )
     shares = condition_shares(conditions, batches)
-    uneven = uneven_conditions(shares)
+    uneven = uneven_conditions(shares, groups)
     filled_shares = shares.fillna(0.0)
     for condition, lowest, highest in uneven:
         low_share = cast(float, filled_shares.loc[lowest, condition])

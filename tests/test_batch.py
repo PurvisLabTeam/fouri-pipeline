@@ -228,10 +228,12 @@ def test_the_main_file_is_written_before_the_subsample(
 
 
 def test_a_condition_absent_from_one_batch_is_uneven() -> None:
-    conditions = pd.Series(["a", "a", "b", "b", "a", "a", "b", "b", "b", "b"])
-    batches = pd.Series(["1", "1", "1", "1", "2", "2", "2", "2", "3", "3"])
+    conditions = pd.Series(["a", "a", "b", "b", "a", "a", "b", "b", "b", "b", "c", "c", "c", "c"])
+    batches = pd.Series(["1", "1", "1", "1", "2", "2", "2", "2", "3", "3", "4", "4", "5", "5"])
 
-    uneven = batch.uneven_conditions(batch.condition_shares(conditions, batches))
+    uneven = batch.uneven_conditions(
+        batch.condition_shares(conditions, batches), batch.batch_groups(conditions, batches)
+    )
 
     assert uneven == [("a", "3", "1")]
 
