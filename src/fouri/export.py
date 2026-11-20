@@ -1,4 +1,37 @@
-"""@TODO."""
+"""Export of cells with metadata, features, and embeddings to an AnnData or CSV file.
+
+`export_cells` is the Export step.
+
+Notes
+-----
+The export file (`fouri.io.export_path`) is an AnnData file or a CSV file. An AnnData export has one
+observation per exported cell:
+
+- `.obs`: the `.obs` columns of the `standard_adata.h5ad` file except `included`, with the
+  observation names of that file.
+- `.X`: the measurements when `values` is `measured`. The z-scores otherwise.
+- `.layers["measured"]`: the measurements, only when `values` is `both`. `.X` then has a column for
+  every chosen feature, empty for a feature without z-scores.
+- `.var`: the `.var` row of the `standard_adata.h5ad` file for each column of `.X`. Empty for a
+  feature not in `.X` of `standard_adata.h5ad`.
+- `.obsm`: the coordinates of each exported embedding, keyed by embedding key.
+- `.uns`: every entry of the `.uns` of the `standard_adata.h5ad` file, with `embeddings` and
+  `export` added.
+- `.uns["embeddings"]`: the record of each exported embedding in the `standard_adata_sub.h5ad` file,
+  keyed by embedding key. Added only when `embeddings` is not empty.
+- `.uns["export"]`: the settings `name`, `file_format`, `values`, `corrected`, `features`,
+  `embeddings`, and `overwrite`, with `cells` (the number of cells exported), `filtered` (the number
+  of cells excluded by the filters), `uncorrected` (the number of cells left out for an empty row of
+  ComBat-corrected z-scores), and `left_out` (the chosen features without z-scores).
+
+A CSV export has one row per exported cell and no index column. The columns, in order:
+
+- the `.obs` columns of the AnnData export.
+- the measurements, named as the features, when `values` is `measured` or `both`.
+- the z-scores, named `<feature>_zscore`, when `values` is `zscores` or `both`. The chosen features
+  without z-scores are left out.
+- the coordinates of each embedding, one column per axis, named `<key>_1`, `<key>_2`, and so on.
+"""
 
 from collections.abc import Mapping, Sequence
 from enum import StrEnum
@@ -17,12 +50,37 @@ from fouri.report import say
 
 
 class Values(StrEnum):
+    """Kinds of feature values written to an export file.
+
+    Attributes
+    ----------
+    MEASURED : , default="measured"
+        The measurements, read from the `fullest_df.csv` file.
+    ZSCORES : , default="zscores"
+        The z-scores, read from `.X` of the `standard_adata.h5ad` file, or from the layer
+        `fouri.io.COMBAT_LAYER` for the ComBat-corrected z-scores.
+    BOTH : , default="both"
+        The measurements and the z-scores.
+    """
+
     MEASURED = "measured"
     ZSCORES = "zscores"
     BOTH = "both"
 
 
 class FileFormat(StrEnum):
+    """File formats available for an export file.
+
+    Each member's value is the file extension without the dot.
+
+    Attributes
+    ----------
+    ANNDATA : , default="h5ad"
+        An AnnData file.
+    CSV : , default="csv"
+        A CSV file.
+    """
+
     ANNDATA = "h5ad"
     CSV = "csv"
 
@@ -41,7 +99,69 @@ def export_cells(
     embeddings: Sequence[str] = (),
     overwrite: bool = False,
 ) -> Path:
-    """@TODO."""
+    """Write the included cells, with the chosen features and embeddings, to an export file.
+
+    The cells are the included cells of the `fullest_df.csv` file, in row order. Every cell counts
+    as included when the file does not have an `included` column. With `embeddings`, the cells are
+    the cells of the `standard_adata_sub.h5ad` file included in `fullest_df.csv`, in subsample
+    order. With `corrected`, a cell with an empty row in the layer `fouri.io.COMBAT_LAYER` is left
+    out. Cells are matched between files by `well` and `label`.
+
+    The features are the chosen features, in the column order of `fullest_df.csv`. A feature is a
+    number column of `fullest_df.csv` that is not an `.obs` column of `standard_adata.h5ad`.
+    Measurements are read from `fullest_df.csv`. Z-scores are read from `.X` of
+    `standard_adata.h5ad`, or from the layer `fouri.io.COMBAT_LAYER` with `corrected`. A chosen
+    feature not in `.X` is left out of the z-scores and reported by name. The layout of the export
+    file is in the module's `Notes`.
+
+    Reports the numbers of cells, features, and embeddings exported, the number of cells excluded by
+    the filters, and the number of cells left out for an empty row of ComBat-corrected z-scores.
+
+    Before any file is read, `ValueError` is raised for a `file_format` that is not a `FileFormat`
+    value, a blank `name`, a `name` with a character in `REFUSED_NAME_CHARACTERS` or ending in a
+    space or a dot, a `values` that is not a `Values` value, or `corrected` with `values` of
+    `measured`. `FileExistsError` is raised before any file is read when the export file exists and
+    `overwrite` is False. A missing `fullest_df.csv` or `standard_adata.h5ad` file raises
+    `FileNotFoundError`. A chosen column missing from `fullest_df.csv`, or a chosen column that is
+    not a feature, raises `ValueError` naming the columns. With `embeddings`, a missing
+    `standard_adata_sub.h5ad` file raises `FileNotFoundError`. An embedding key not in the
+    subsample's `.obsm` raises `ValueError` naming the keys. `check_subsample` raises `ValueError`
+    for a subsample not drawn from the current cell table. No file is written when a check fails.
+
+    Parameters
+    ----------
+    exp : Experiment
+        The Experiment that holds the files.
+    name : str
+        The name of the export file without the extension. Must not be blank, contain a character in
+        `REFUSED_NAME_CHARACTERS`, or end in a space or a dot.
+    file_format : str, default=FileFormat.ANNDATA
+        The file format, as a `FileFormat` value (`h5ad` or `csv`).
+    values : str, default=Values.ZSCORES
+        The values to write, as a `Values` value (`measured`, `zscores`, or `both`).
+    corrected : bool, default=False
+        If True, the z-scores are the ComBat-corrected z-scores. Must be False when `values` is
+        `measured`.
+    features : Sequence[str] | None, default=None
+        The features to export. None for every feature.
+    embeddings : Sequence[str], default=()
+        The keys of the embeddings to export from the `.obsm` of the `standard_adata_sub.h5ad` file.
+    overwrite : bool, default=False
+        If True, an existing export file with the same name and format is replaced.
+
+    Returns
+    -------
+    Path
+        The path of the export file written.
+
+    Raises
+    ------
+    ValueError
+        If the cells of `fullest_df.csv` and `standard_adata.h5ad` differ, a feature in `.X` of
+        `standard_adata.h5ad` is missing from `fullest_df.csv` (each message gives the count and
+        says to build the cell table again), or `corrected` is True and `standard_adata.h5ad` does
+        not have the layer `fouri.io.COMBAT_LAYER`.
+    """
     export_path, file_format = _validate_filename(exp, name, file_format=file_format, overwrite=overwrite)
     values = _validate_values(values, corrected=corrected)
 
