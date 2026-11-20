@@ -166,8 +166,8 @@ def training_squares(exp: Experiment, wells: Sequence[str]) -> list[Square]:
 def finetune_cellpose(exp: Experiment, n_epochs: int = 100, wells: Sequence[str] | None = None) -> Path:
     """Fine-tune Cellpose-SAM on the training squares of the chosen wells and keep the model.
 
-    `n_epochs` is checked first. `Experiment.pick_wells` then raises `ValueError` for a well not in
-    `well_list`. The CUDA GPU is checked before any file is read. `training_squares` lists the
+    `n_epochs` is checked first. `Experiment.choose_wells` then raises `ValueError` for a well not
+    in `well_list`. The CUDA GPU is checked before any file is read. `training_squares` lists the
     training squares. `fouri.io.read_round_table` raises `FileNotFoundError` for a chosen well
     without a round table file. A chosen well without a training square is reported and excluded.
     The numbers of squares, rounds, and wells trained on are reported.
@@ -225,7 +225,7 @@ def finetune_cellpose(exp: Experiment, n_epochs: int = 100, wells: Sequence[str]
     if n_epochs < 1:
         raise ValueError(f"n_epochs must be >= 1; got {n_epochs}")
 
-    wells = exp.pick_wells(wells)
+    wells = exp.choose_wells(wells)
 
     import torch
 

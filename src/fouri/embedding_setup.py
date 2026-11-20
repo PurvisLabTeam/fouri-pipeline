@@ -9,7 +9,7 @@ Notes
 The embedding set-up is saved in `experiment.json` as a dict under `app.embedding`, written by the
 set-up tab of the app's Embedding page. The set-up has the keys:
 
-- `picked`: the chosen features (`fouri.embedding`), as a list of column names of the cell table.
+- `chosen`: the chosen features (`fouri.embedding`), as a list of column names of the cell table.
 - `samples`: the sample IDs of the cells ranked and embedded, as a list of integers.
 - `ranking_k`: the number of neighbors of each cell in the ranking, an integer.
 - `top_n`: the numbers of best-ranked chosen features embedded, as a list of integers.
@@ -26,7 +26,7 @@ set-up tab of the app's Embedding page. The set-up has the keys:
 The runs of a set-up are the runs of every combination of a method's `dims`, `top_n`, and the
 method's setting values (`fouri.embedding.make_runs`). A saved embedding set-up:
 
-    {"picked": ["R0_DNA_total_nuc_protein", "R1_CyclinA2_nuc_mean", "R2_CyclinB1_nuc_mean"],
+    {"chosen": ["R0_DNA_total_nuc_protein", "R1_CyclinA2_nuc_mean", "R2_CyclinB1_nuc_mean"],
      "samples": [1, 2], "ranking_k": 100, "top_n": [2, 3],
      "methods": {"PHATE": {"dims": [3], "settings": {"knn": [80], "t": ["auto"], "gamma": [1],
                                                      "decay": [40], "n_pca": [100]}},
@@ -102,7 +102,7 @@ def _methods_problem(methods: object) -> str | None:
 
 
 _KEYS: dict[str, tuple[Callable[[Any], bool], str]] = {
-    "picked": (_text_list, "a list of feature names"),
+    "chosen": (_text_list, "a list of feature names"),
     "samples": (_whole_list, "a list of whole numbers"),
     "ranking_k": (_whole, "a whole number"),
     "top_n": (_whole_list, "a list of whole numbers"),
@@ -191,7 +191,7 @@ def embedding_settings(exp: Experiment) -> dict[str, Any] | None:
     Returns
     -------
     dict[str, Any] | None
-        The settings of `fouri.run.make_embeddings`, as a dict with the keys `runs`, `picked`,
+        The settings of `fouri.run.make_embeddings`, as a dict with the keys `runs`, `chosen`,
         `samples`, `ranking_k`, `seed`, and `values`. `runs` is a list of dicts with `method`,
         `dims`, `top_n`, and `settings` keys, one per run not skipped (e.g., `{"method": "PHATE",
         "dims": 3, "top_n": 10, "settings": {"knn": 80, "t": "auto", ...}}`). `runs` is empty if
@@ -207,7 +207,7 @@ def embedding_settings(exp: Experiment) -> dict[str, Any] | None:
             {"method": str(run.method), "dims": run.dims, "top_n": run.top_n, "settings": dict(run.settings)}
             for run in runs
         ],
-        "picked": list(setup["picked"]),
+        "chosen": list(setup["chosen"]),
         "samples": list(setup["samples"]),
         "ranking_k": setup["ranking_k"],
         "seed": setup["seed"],

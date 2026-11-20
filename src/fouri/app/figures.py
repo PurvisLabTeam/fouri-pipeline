@@ -105,7 +105,7 @@ def cells_line(
     *,
     covered: int = 0,
     filtered: int = 0,
-    not_picked: int = 0,
+    not_chosen: int = 0,
     sampled: bool = False,
     no_value: int = 0,
     at_or_below: int = 0,
@@ -126,8 +126,8 @@ def cells_line(
     reasons = [f"{covered:,} under artifact masks"] if covered else []
     if filtered:
         reasons.append(f"{filtered:,} filtered")
-    if not_picked:
-        reasons.append(f"{not_picked:,} in samples not picked")
+    if not_chosen:
+        reasons.append(f"{not_chosen:,} in samples not chosen")
     if sampled:
         reasons.append("random sample")
     if hidden:

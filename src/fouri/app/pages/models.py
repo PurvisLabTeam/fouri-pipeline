@@ -29,7 +29,7 @@ MODEL_GRID = "auto auto minmax(0,1fr) auto"
 DELETE = "Delete {name}? This can't be undone."
 DELETED = "Deleted {name}."
 EPOCHS_ERROR = "Enter a whole number of 1 or more."
-PICK_WELL = "Pick at least one well."
+CHOOSE_WELL = "Choose at least one well."
 CHECKING_GPU = "Checking for a GPU…"
 NO_GPU = "Fine-tuning needs a CUDA GPU, and this PC has none."
 
@@ -54,9 +54,9 @@ class _ModelsPage:
         self.exp = exp
         wells = sorted({normalize_well(well) for well in exp.well_list}, key=plate_sort_key)
         self.kept = kept_choices("models")
-        was_picked = self.kept.get("picked", {})
-        self.picked = {well: was_picked.get(well, True) for well in wells}
-        self.kept["picked"] = self.picked
+        was_chosen = self.kept.get("chosen", {})
+        self.chosen = {well: was_chosen.get(well, True) for well in wells}
+        self.kept["chosen"] = self.chosen
         self.kept.setdefault("epochs", default(Step.FINETUNE, "n_epochs"))
         self.delete_buttons: list[ui.button] = []
 
@@ -71,7 +71,7 @@ class _ModelsPage:
             ui.label("Fine-tuned models").classes(SUBHEADING)
             self.models = ui.column().classes("w-full gap-1")
             ui.label("Fine-tune").classes(SUBHEADING)
-            wells_card(self.exp, self.picked)
+            wells_card(self.exp, self.chosen)
             self.epochs = (
                 ui.number(
                     "Epochs",
@@ -170,9 +170,9 @@ class _ModelsPage:
         n_epochs = epochs(self.epochs.value)
         if run_going() or STATE.checking_gpu or STATE.gpu is None or n_epochs is None:
             return
-        wells = [well for well, on in self.picked.items() if on]
+        wells = [well for well, on in self.chosen.items() if on]
         if not wells:
-            ui.notify(PICK_WELL, type="warning")
+            ui.notify(CHOOSE_WELL, type="warning")
             return
         try:
             started = Run(self.exp.config_path, [StepRequest(Step.FINETUNE, wells, {"n_epochs": n_epochs})])

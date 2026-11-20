@@ -93,7 +93,7 @@ def find_transforms(
     planned: dict[str, npt.NDArray[np.float64]] = {}
     replaced: list[str] = []
     refused: list[Failed] = []  # wells set up wrongly, each with the first check it fails
-    for well in exp.pick_wells(wells):
+    for well in exp.choose_wells(wells):
         labels = label_paths(exp.segmented, well)
         try:
             df = read_round_table(exp, well)

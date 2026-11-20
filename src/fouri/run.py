@@ -251,7 +251,7 @@ def build_cell_table(exp: Experiment, filters: Sequence[str] = (), labels: Seque
 def make_embeddings(
     exp: Experiment,
     runs: Sequence[Mapping[str, Any]],
-    picked: Sequence[str],
+    chosen: Sequence[str],
     *,
     samples: Sequence[int] | None = None,
     ranking_k: int = 100,
@@ -275,14 +275,14 @@ def make_embeddings(
     subsample with a missing cell table id or drawn from a different cell table.
 
     `fouri.embedding.check_ranking` and `fouri.embedding.check_runs` then raise `ValueError` for a
-    `values` that is not `original` or `combat`, a feature of `picked` not in the subsample,
+    `values` that is not `original` or `combat`, a feature of `chosen` not in the subsample,
     `combat` values without the layer or without corrected cells in `samples`, `samples` without
     any cell, a `ranking_k` out of range, or a `top_n` outside 1 to the number of distinct features
-    in `picked`. A new subsample is written only after these checks pass
+    in `chosen`. A new subsample is written only after these checks pass
     (`fouri.embedding.write_subsample`). The new subsample replaces the subsample file and every
     embedding in the file.
 
-    `fouri.embedding.embed_grid` ranks the features of `picked` and computes each embedding in a
+    `fouri.embedding.embed_grid` ranks the features of `chosen` and computes each embedding in a
     spawned process. `embed_grid` saves the embeddings of the runs that finish to the subsample
     file, then raises `StepFailed` naming the failed runs, or `Stopped` when the step is stopped
     before every run is submitted.
@@ -296,7 +296,7 @@ def make_embeddings(
         `settings` key (e.g., `{"method": "PHATE", "dims": 3, "top_n": 10, "settings": {"knn":
         80}}`). `method` must be a `fouri.embedding.Method` value. `dims` must be 2 or 3. `settings`
         is passed to PHATE or UMAP.
-    picked : Sequence[str]
+    chosen : Sequence[str]
         The chosen features, whose values define the neighbors of each cell in the ranking. Each run
         embeds the `top_n` of these features with the lowest Laplacian scores.
     samples : Sequence[int] | None, default=None
@@ -340,12 +340,12 @@ def make_embeddings(
         subsampled = ad.read_h5ad(adata_sub_path(exp))
         check_subsample(table_uns, subsampled.uns)
         report.say("Using the existing subsample. To subsample again, use overwrite=True")
-    check_ranking(subsampled, picked, samples, ranking_k, values)
-    check_runs(grid, picked)
+    check_ranking(subsampled, chosen, samples, ranking_k, values)
+    check_runs(grid, chosen)
     if cut:
         write_subsample(exp, subsampled)
     return embed_grid(
-        exp, grid, picked, samples=samples, ranking_k=ranking_k, seed=seed, n_workers=n_workers, values=values
+        exp, grid, chosen, samples=samples, ranking_k=ranking_k, seed=seed, n_workers=n_workers, values=values
     )
 
 
@@ -569,8 +569,8 @@ def run_step(
     `runs` setting fails when no set-up is saved or the saved set-up does not have any run selected.
 
     For a step in `fouri.status.WELL_STEPS`, the `wells` setting passed to the step function is the
-    wells chosen by `Experiment.pick_wells` from `wells`, else from the `wells` setting, else every
-    well in `well_list`. Any other step fails when `wells` is not None. The settings are then
+    wells chosen by `Experiment.choose_wells` from `wells`, else from the `wells` setting, else
+    every well in `well_list`. Any other step fails when `wells` is not None. The settings are then
     checked with `check_settings`.
 
     Appends the `started` line to the run record, then calls the step function (`step_function`)
@@ -628,19 +628,19 @@ def run_step(
             if embed_settings is None:
                 raise ValueError(
                     "No embedding setup is saved. Save one on the Embedding page's setup tab or supply "
-                    "'runs' and 'picked' in the run settings."
+                    "'runs' and 'chosen' in the run settings."
                 )
             if embed_settings["runs"] == []:
                 raise ValueError(
                     "No embedding is selected in the saved setup. Select embedding parameters in the Embedding page's "
-                    "setup tab, or supply 'runs' and 'picked' in the run settings."
+                    "setup tab, or supply 'runs' and 'chosen' in the run settings."
                 )
 
             settings = embed_settings | settings
             entry["settings"] = settings
 
         if step in WELL_STEPS:
-            settings["wells"] = exp.pick_wells(wells if wells is not None else settings.get("wells"))
+            settings["wells"] = exp.choose_wells(wells if wells is not None else settings.get("wells"))
         elif wells is not None:
             raise ValueError(f"{STEP_NAMES[step]} always uses every well; it takes no wells.")
         entry["wells"] = settings.get("wells")

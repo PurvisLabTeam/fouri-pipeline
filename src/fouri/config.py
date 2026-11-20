@@ -105,7 +105,7 @@ class Experiment:
             out[well] = m
         return out
 
-    def pick_wells(self, wells: str | Iterable[str] | None = None) -> list[str]:
+    def choose_wells(self, wells: str | Iterable[str] | None = None) -> list[str]:
         """Return the chosen wells sorted by plate row, then by column.
 
         A name that is not a well raises `ValueError` from `fouri.metadata.normalize_well`.

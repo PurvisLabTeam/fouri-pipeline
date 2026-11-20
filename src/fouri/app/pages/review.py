@@ -16,7 +16,7 @@ INTRO = (
     "A run never waits for hand work: run the steps, review here afterwards, "
     "then rerun Measure cells with Overwrite on for the wells you changed."
 )
-NO_WELLS = "No well to pick: the experiment has no wells. Add them on the Experiment page."
+NO_WELLS = "No well to choose: the experiment has no wells. Add them on the Experiment page."
 
 
 @dataclass

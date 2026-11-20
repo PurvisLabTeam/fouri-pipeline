@@ -33,7 +33,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = parser.parse_args(argv)
     exp = load_config(Path(args.config), announce=False)
     try:
-        wells = exp.pick_wells(args.well)
+        wells = exp.choose_wells(args.well)
     except ValueError as e:
         parser.error(str(e))
     well = wells[0]

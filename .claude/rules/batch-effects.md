@@ -59,13 +59,13 @@ on the included cells (every cell when the table has no `included` column).
 - Refusals, before any write: no two batches share a condition (`why_not_combat`); a `standard_adata.h5ad` without a
   cell table id, when a subsample exists (`fouri.adata.check_subsample`'s first check); a cell (well, label) or `.X`
   feature of `standard_adata.h5ad` that `fullest_df.csv` lacks, as from two Build cell table runs.
-- A subsample cut from another cell table, or holding no id, is left as it was: the cell table is corrected, no layer
-  is written into the subsample, and after the write the step says `standard_adata_sub.h5ad was made from an earlier
-  cell table, so its corrected values were not written. Run Embedding with Overwrite to make a new subsample.` Export
-  still refuses such a subsample.
+- A subsample drawn from another cell table, or holding no id, is left as it was: the cell table is corrected, no
+  layer is written into the subsample, and after the write the step says `standard_adata_sub.h5ad was made from an
+  earlier cell table, so its corrected values were not written. Run Embedding with Overwrite to make a new
+  subsample.` Export still refuses such a subsample.
 - Output: `layers["combat"]` (float64, empty for excluded cells and excluded conditions) and
   `.uns["batch_effects"]` in `standard_adata.h5ad`; the same layer, matched by well and label, in
-  `standard_adata_sub.h5ad` when that file exists and was cut from the same cell table; both written through
+  `standard_adata_sub.h5ad` when that file exists and was drawn from the same cell table; both written through
   `io.written_whole`, uncompressed. In
   `.uns["batch_effects"]`, values keyed by a condition, batch or feature are saved as lists beside an array, since
   anndata refuses a key holding `/`; a None number is left out. `log_transformed` holds the names of the features

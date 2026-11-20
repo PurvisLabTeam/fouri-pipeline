@@ -43,7 +43,7 @@ OLD_08 = [
     "R5_cMyc_nuc_mean",
 ]
 DEFAULT_SETUP: dict[str, Any] = {
-    "picked": list(OLD_08),
+    "chosen": list(OLD_08),
     "samples": [],
     "ranking_k": 100,
     "top_n": [10],
@@ -249,7 +249,7 @@ def record_rows(adata: ad.AnnData, key: str) -> list[tuple[str, str]]:
     rows += [(str(name), str(value)) for name, value in sorted(dict(record.get("settings", {})).items())]
     used = zip(record["features"], record["scores"], strict=True)
     rows += [
-        ("Picked features", _joined(record["picked"])),
+        ("Chosen features", _joined(record["chosen"])),
         ("Samples", _joined(int(sample) for sample in record["samples"])),
         ("Values", VALUES_NAMES.get(str(record.get("values", ORIGINAL)), str(record.get("values")))),
         ("Ranking k", str(int(record["ranking_k"]))),

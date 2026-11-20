@@ -9,7 +9,7 @@ the settings of a ranking and of a list of runs. `run_key` returns the embedding
 
 Notes
 -----
-The chosen features (`picked`) are the features whose values define the neighbors of each cell in
+The chosen features (`chosen`) are the features whose values define the neighbors of each cell in
 the ranking (`rank_features`). Each embedding uses the `top_n` best-ranked chosen features: those
 with the lowest Laplacian scores. A cell has corrected values when the cell's row of the layer
 `COMBAT_LAYER` (the ComBat-corrected z-scores written by Batch effects, `fouri.batch`) does not
@@ -34,7 +34,7 @@ An embedding record is a dict with the keys:
 - `dims`: the number of dimensions.
 - `top_n`: the number of chosen features embedded.
 - `settings`: the keyword arguments passed to `phate.PHATE` or `umap.UMAP`.
-- `picked`: the chosen features, in the order given.
+- `chosen`: the chosen features, in the order given.
 - `samples`: the sample IDs with at least one embedded cell, sorted.
 - `ranking_k`: the number of neighbors of each cell in the ranking.
 - `seed`: the random seed of the embedding.
@@ -242,23 +242,23 @@ def check_ranking(
         )
 
 
-def check_runs(runs: Sequence["Run"], picked: Sequence[str]) -> None:
+def check_runs(runs: Sequence["Run"], chosen: Sequence[str]) -> None:
     """Require the `top_n` of each run to be from 1 to the number of distinct chosen features.
 
     Parameters
     ----------
     runs : Sequence["Run"]
         The runs to check.
-    picked : Sequence[str]
+    chosen : Sequence[str]
         The chosen features. A feature listed multiple times is counted once.
 
     Raises
     ------
     ValueError
-        If the `top_n` of a run is below 1 or above the number of distinct features in `picked`. The
+        If the `top_n` of a run is below 1 or above the number of distinct features in `chosen`. The
         message lists the embedding keys of those runs.
     """
-    features = len(set(picked))
+    features = len(set(chosen))
     out_of_range = [run for run in runs if not 1 <= run.top_n <= features]
     if out_of_range:
         raise ValueError(
@@ -372,7 +372,7 @@ def embed(
         nor `UMAP`.
     """
     if dims not in (2, 3):
-        raise ValueError(f"Invalid number of dimensions: {dims}. Pick either 2 or 3.")
+        raise ValueError(f"Invalid number of dimensions: {dims}. Choose either 2 or 3.")
 
     path = Path(path)
     adata = ad.read_h5ad(path)
@@ -529,7 +529,7 @@ def make_runs(
 def embed_grid(
     exp: Experiment,
     runs: Sequence[Run],
-    picked: Sequence[str],
+    chosen: Sequence[str],
     *,
     samples: Sequence[int] | None = None,
     ranking_k: int = 100,
@@ -542,13 +542,13 @@ def embed_grid(
     Reads the `standard_adata_sub.h5ad` file. Ranks the features with `rank_features`, which
     raises `ValueError` for invalid ranking settings (`check_ranking`). With `combat`, reports the
     number of cells of `samples` without corrected values, when above 0. Orders the features of
-    `picked` by the ranking. `check_runs` then raises `ValueError` for a `top_n` out of range. Each
-    run embeds the `top_n` best-ranked features of `picked` with `embed`, in a spawned process
+    `chosen` by the ranking. `check_runs` then raises `ValueError` for a `top_n` out of range. Each
+    run embeds the `top_n` best-ranked features of `chosen` with `embed`, in a spawned process
     (`parallel_map`).
 
     Each finished embedding is saved in `.obsm` under the run's embedding key, with the embedding's
     record in `.uns["embeddings"]`, in the layout given in the module's `Notes`. The inputs of an
-    embedding are `picked` in order, the samples with at least one embedded cell, `ranking_k`,
+    embedding are `chosen` in order, the samples with at least one embedded cell, `ranking_k`,
     `seed`, and `values`. An embedding saved under the key with the same inputs is replaced. A key
     in use in `.obsm` by an embedding with other inputs, or without a record, is given the suffix
     `_2`, `_3`, and so on: the first suffix that is free or held by an embedding with the same
@@ -564,7 +564,7 @@ def embed_grid(
         The Experiment that holds the subsample file.
     runs : Sequence[Run]
         The runs to compute (e.g., from `make_runs`).
-    picked : Sequence[str]
+    chosen : Sequence[str]
         The chosen features: the features that define the neighbors of each cell in the ranking,
         and from which each run embeds the `top_n` best-ranked.
     samples : Sequence[int] | None, default=None
@@ -588,14 +588,14 @@ def embed_grid(
     """
     path = adata_sub_path(exp)
     adata = ad.read_h5ad(path)
-    ranking = rank_features(adata, picked, samples=samples, k=ranking_k, values=values)
+    ranking = rank_features(adata, chosen, samples=samples, k=ranking_k, values=values)
     if values == "combat":
         left_out = int((~_has_values(_values(adata, values)[_sample_mask(adata, samples)])).sum())
         if left_out:
             say(f"Left out, with no corrected values: {left_out:,} cells.")
-    picked_set = set(picked)
-    order = [feature for feature in ranking.index if feature in picked_set]
-    check_runs(runs, picked)
+    chosen_set = set(chosen)
+    order = [feature for feature in ranking.index if feature in chosen_set]
+    check_runs(runs, chosen)
 
     coordinates = parallel_map(
         function=functools.partial(_embed_job, path=path, samples=samples, seed=seed, values=values),
@@ -620,7 +620,7 @@ def embed_grid(
             "dims": run.dims,
             "top_n": run.top_n,
             "settings": dict(run.settings),
-            "picked": list(picked),
+            "chosen": list(chosen),
             "samples": sorted({int(sample) for sample in sample_ids[embedded]}),
             "ranking_k": ranking_k,
             "seed": seed,
@@ -673,7 +673,7 @@ def _free_key(adata: ad.AnnData, key: str, record: Mapping[str, typing.Any]) -> 
 
 def _same_inputs(stored: Mapping[str, typing.Any], record: Mapping[str, typing.Any]) -> bool:
     return (
-        [str(name) for name in stored["picked"]] == list(record["picked"])
+        [str(name) for name in stored["chosen"]] == list(record["chosen"])
         and [int(sample) for sample in stored["samples"]] == list(record["samples"])
         and int(stored["ranking_k"]) == record["ranking_k"]
         and int(stored["seed"]) == record["seed"]

@@ -108,7 +108,7 @@ def changed_wells(exp: Experiment, wells: Sequence[str] | None = None) -> list[C
     list[ChangedWell]
         One `ChangedWell` per changed well, sorted by plate row, then by column.
     """
-    wells = exp.pick_wells(wells)
+    wells = exp.choose_wells(wells)
     table = read_info_file(exp)
     listed: dict[int, tuple[str, dict[str, str]]] = {}
     for row_index, row in table.iterrows():
@@ -299,7 +299,7 @@ def preprocess(
     skipped = []
     added = []
     refused = []
-    for well in exp.pick_wells(wells):
+    for well in exp.choose_wells(wells):
         changed_info = changed.get(well)
         if changed_info is not None:
             if not reconvert_changed:
