@@ -32,7 +32,8 @@ The run record (`fouri.io.run_record_path`) has one JSON object per line. `run_s
 - `run`: the id of the run the step belongs to (e.g., `20261109T173005`). Null if not given.
 - `step`: the step's `Step` value.
 - `settings`: the settings given. For Embedding without a `runs` setting, the settings of the
-  saved embedding set-up, each replaced by the setting given of the same key.
+  saved embedding set-up, or of the default set-up when no set-up is saved, each replaced by the
+  setting given of the same key.
 - `wells`: the wells chosen for a step in `fouri.status.WELL_STEPS`. Null for any other step.
 - `time`: the local time at which the line is written, to the second, in ISO 8601 format.
 - `pc` and `user`: the PC's network name and the login name.
@@ -563,10 +564,11 @@ def run_step(
     """Run a single step in the current process and record the run in the run record.
 
     Loads the experiment from `config` without reporting the experiment's details. For Embedding
-    without a `runs` setting, the settings are those of the saved embedding set-up
-    (`fouri.embedding_setup.embedding_settings`), each replaced by the setting in `settings` of the
-    same key. A `runs` setting, an empty list included, is passed as given. Embedding without a
-    `runs` setting fails when no set-up is saved or the saved set-up does not have any run selected.
+    without a `runs` setting, the settings are those of the saved embedding set-up, or of the
+    default set-up when no set-up is saved (`fouri.embedding_setup.embedding_settings`), each
+    replaced by the setting in `settings` of the same key. A `runs` setting, an empty list
+    included, is passed as given. Embedding without a `runs` setting fails when the saved set-up
+    does not have any run selected, or when no set-up is saved and the cell table does not exist.
 
     For a step in `fouri.status.WELL_STEPS`, the `wells` setting passed to the step function is the
     wells chosen by `Experiment.choose_wells` from `wells`, else from the `wells` setting, else
@@ -583,8 +585,9 @@ def run_step(
     error message (`fouri.parallel.error_in_words`) and the failed items listed by
     `fouri.report.StepFailed` are recorded. The traceback is printed to standard error. A failure
     before the `started` line writes no line to the run record: a missing `experiment.json` file,
-    a refused embedding set-up, a well not in `well_list`, or a refused setting. A `step` that is
-    not a `Step` value raises `ValueError` before the experiment is loaded.
+    a refused embedding set-up, a missing cell table with no set-up saved, a well not in
+    `well_list`, or a refused setting. A `step` that is not a `Step` value raises `ValueError`
+    before the experiment is loaded.
 
     Parameters
     ----------
@@ -626,10 +629,7 @@ def run_step(
 
             embed_settings = embedding_settings(exp)
             if embed_settings is None:
-                raise ValueError(
-                    "No embedding setup is saved. Save one on the Embedding page's setup tab or supply "
-                    "'runs' and 'chosen' in the run settings."
-                )
+                raise ValueError("No embedding setup is saved and there is no cell table. Run Build cell table first.")
             if embed_settings["runs"] == []:
                 raise ValueError(
                     "No embedding is selected in the saved setup. Select embedding parameters in the Embedding page's "

@@ -39,9 +39,13 @@ method's setting values (`fouri.embedding.make_runs`). A saved embedding set-up:
 from __future__ import annotations
 
 import copy
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from typing import Any
 
+import anndata as ad
+import pandas as pd
+
+from fouri import io
 from fouri.config import Experiment
 from fouri.embedding import Method, Run, make_runs, run_key
 
@@ -128,6 +132,33 @@ def _setup_problem(setup: object) -> str | None:
     return None
 
 
+def default_setup(chosen: Sequence[str], samples: Sequence[int]) -> dict[str, Any]:
+    """Return the default embedding setup for the given features and samples.
+
+    The default is a seed of 42 and run on uncorrected values, with ranking_k=100,
+    top_n=min(10, number of samples), and PHATE 3D with knn=80, t=auto, decay=40, n_pca=100.
+    """
+    return {
+        "chosen": list(chosen),
+        "samples": list(samples),
+        "ranking_k": 100,
+        "top_n": [min(10, len(chosen))],
+        "methods": {
+            "PHATE": {
+                "dims": [3],
+                "settings": {"knn": [80], "t": ["auto"], "gamma": [1], "decay": [40], "n_pca": [100]},
+            },
+            "UMAP": {
+                "dims": [],
+                "settings": {"n_neighbors": [15], "min_dist": [0.1], "metric": ["euclidean"]},
+            },
+        },
+        "skipped": [],
+        "seed": 42,
+        "values": "original",
+    }
+
+
 def saved_setup(exp: Experiment) -> dict[str, Any] | None:
     """Return the embedding set-up saved in the experiment's config, or None when none is saved.
 
@@ -180,8 +211,13 @@ def setup_runs(setup: Mapping[str, Any]) -> list[Run]:
 def embedding_settings(exp: Experiment) -> dict[str, Any] | None:
     """Return the Embedding step's settings from the saved set-up, or None when no set-up is saved.
 
-    Reads the set-up with `saved_setup`, which raises `ValueError` for a set-up that cannot be read.
-    The runs are the runs of the set-up (`setup_runs`) whose embedding key is not in `skipped`.
+    Reads the saved set-up with `saved_setup`, which raises `ValueError` for a set-up that cannot
+    be read. When no set-up is saved, the set-up of `default_setup` is used on the features and
+    samples of the cell table. The features are the columns of `.X` in the `standard_adata.h5ad`
+    file (`fouri.io.adata_path`), in file order. The samples are the sample IDs of the included
+    cells, sorted. An included cell with an empty `sample_ID` is left out of the samples. When
+    `.obs` does not have an `included` column, every cell is counted as included. The runs are the
+    runs of the set-up (`setup_runs`) whose embedding key is not in `skipped`.
 
     Parameters
     ----------
@@ -199,7 +235,17 @@ def embedding_settings(exp: Experiment) -> dict[str, Any] | None:
     """
     setup = saved_setup(exp)
     if setup is None:
-        return None
+        adata_path = io.adata_path(exp)
+        if not adata_path.exists():
+            return None
+        adata = ad.read_h5ad(adata_path, backed="r")
+        try:
+            features = list(adata.var_names)
+            included = adata.obs[adata.obs["included"]] if "included" in adata.obs.columns else adata.obs
+        finally:
+            adata.file.close()
+        samples = sorted(int(s_id) for s_id in included[~pd.isna(included["sample_ID"])]["sample_ID"].unique())
+        setup = default_setup(features, samples)
     skipped = set(setup["skipped"])
     runs = [run for run in setup_runs(setup) if run_key(run) not in skipped]
     return {

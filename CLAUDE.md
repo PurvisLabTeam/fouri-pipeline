@@ -45,8 +45,10 @@ uv run python -m fouri.run reconvert --config experiment.json --wells B02 --forc
 `--settings` takes a step's settings as a JSON object and `--settings-file` as a YAML or JSON file; giving both is
 refused. Each `key=value` argument in any position, a `--wells` value holding `=` included, replaces one setting,
 with the value read as YAML (`8`, `true`, `[B02, B09]`), and the run record holds the merged settings. The Embedding
-step given no `runs` makes the runs of the experiment's saved set-up (`app.embedding`), each setting given replacing
-the set-up's. `--settings` that is not a JSON object is refused with exit code 2. `fouri.run.check_settings` refuses,
+step given no `runs` makes the runs of the experiment's saved set-up (`app.embedding`) or, with none saved, of the
+default set-up (every feature, every sample), as the Run page does, each setting given replacing the set-up's; with
+neither a saved set-up nor a cell table the step is refused. `--settings` that is not a JSON object is refused with
+exit code 2. `fouri.run.check_settings` refuses,
 before the started line, a setting the step does not take, a required setting missing, and a value whose type differs
 from the default's: a `true`/`false` default takes only `true` or `false`, a whole-number default a whole number, a
 decimal default a whole or decimal number, a text default (a `StrEnum` included) any text, a tuple default a list; a

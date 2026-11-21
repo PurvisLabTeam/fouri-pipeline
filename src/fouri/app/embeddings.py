@@ -28,33 +28,6 @@ SUBSAMPLE = "subsample"
 ORIGINAL, COMBAT = "original", "combat"
 VALUES_NAMES = {ORIGINAL: "Original", COMBAT: "ComBat-corrected"}
 
-OLD_08 = [
-    "R0_DNA_total_nuc_protein",
-    "pRB_RB_ratio",
-    "R1_pH3_nuc_mean",
-    "R0_markerA_nuc_mean",
-    "R3_markerE_nuc_mean",
-    "R2_markerD_nuc_mean",
-    "R1_markerB_nuc_mean",
-    "R3_markerF_nuc_mean",
-    "R1_markerC_nuc_mean",
-    "R2_Geminin_nuc_mean",
-    "R4_markerG_nuc_mean",
-    "R5_markerH_nuc_mean",
-]
-DEFAULT_SETUP: dict[str, Any] = {
-    "chosen": list(OLD_08),
-    "samples": [],
-    "ranking_k": 100,
-    "top_n": [10],
-    "methods": {
-        "PHATE": {"dims": [3], "settings": {"knn": [80], "t": ["auto"], "gamma": [1], "decay": [40], "n_pca": [100]}},
-        "UMAP": {"dims": [], "settings": {"n_neighbors": [15], "min_dist": [0.1], "metric": ["euclidean"]}},
-    },
-    "skipped": [],
-    "seed": 42,
-    "values": "original",
-}
 SECONDS_PER_RUN = {(Method.PHATE, 2): 9.0, (Method.PHATE, 3): 9.0, (Method.UMAP, 2): 15.0, (Method.UMAP, 3): 20.0}
 CELLS_TIMED = 8000
 METRICS = ("euclidean", "manhattan", "cosine", "correlation")
