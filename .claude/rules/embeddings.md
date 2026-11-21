@@ -21,13 +21,28 @@ offers Values, Original or ComBat-corrected, only when `standard_adata_sub.h5ad`
 the features with the choice and saves the choice; without the layer the tab saves `original`, and states so under
 Save when the saved set-up said `combat`.
 `fouri.embedding_setup` holds `saved_setup`, which reads the set-up, None when missing, and refuses one with a key
-missing or of the wrong type, and `embedding_settings`, which turns the set-up into what the Run page's Embedding
-card sends `make_embeddings`: every run of the set-up not skipped, `chosen`, `samples`, `ranking_k`, `seed` and
-`values`. The app imports both from there. The Embedding step given no `runs` key, as typed after
-`python -m fouri.run`, uses the same `embedding_settings`: `fouri.run.run_step` resolves the saved set-up before
-checking the settings and writing the started line, each setting given replacing the set-up's of the same key, so
-the run record holds the settings the step runs with, as from the Run page. No set-up saved, or a set-up with every
-run unticked, is refused there; runs given, an empty list included, are passed as given.
+missing or of the wrong type; `default_setup(chosen, samples)`, the default set-up in the same format: the features
+and samples given, `ranking_k` 100, `top_n` `[10]` (the number of features given when fewer than 10), PHATE in 3D
+with `knn` 80, `t` `auto`, `gamma` 1, `decay` 40 and `n_pca` 100, UMAP with no dims and `n_neighbors` 15,
+`min_dist` 0.1 and `metric` `euclidean`, nothing skipped, `seed` 42 and `values` `original`; and
+`embedding_settings`, which turns the saved set-up into what the Run page's Embedding card sends `make_embeddings`:
+every run of the set-up not skipped, `chosen`, `samples`, `ranking_k`, `seed` and `values`. With no set-up saved,
+`embedding_settings` gives the settings of `default_setup` on every column of the cell table's `.X`, in order, and
+the sorted sample IDs of its included cells (every cell with no `included` column; a cell with an empty `sample_ID`
+left out), reading `standard_adata.h5ad` in backed mode; None only when neither a set-up is saved nor the cell table
+exists. With no set-up saved, the set-up tab opens on `default_setup` of every feature it offers, in menu order, and
+every sample, and the Run page's Embedding card can be ticked, states `1 embedding. No set-up saved: the default
+set-up is used (every feature, every sample).` and sends no `runs`, only its own cells per sample and subsample seed,
+so `run_step` resolves the default set-up when the step starts, from the cell table as a Build cell table ticked in
+the same run has just written it; Run refuses with `Run Build cell table first.` when no cell table exists and Build
+cell table is not ticked. A saved set-up is read when Run is clicked, and the card sends its settings. The card has
+the Overwrite switch the per-well steps' cards have (`fouri.app.steps.OVERWRITE_STEPS`), kept between pages with
+theirs: on, Embedding draws a new subsample and replaces its embeddings; off, it reuses the subsample. The app
+imports all three from there. The Embedding step given no `runs` key, as typed after `python -m fouri.run`, uses the
+same `embedding_settings`: `fouri.run.run_step` resolves the saved or default set-up before checking the settings and
+writing the started line, each setting given replacing the set-up's of the same key, so the run record holds the
+settings the step runs with, as from the Run page. Only a saved set-up with every run unticked, or no saved set-up
+and no cell table, is refused there; runs given, an empty list included, are passed as given.
 
 The view tab shows a Corrected values switch with Color by marker when the subsample holds `layers["combat"]`;
 choosing an embedding sets the switch to whether the record's `values` is `combat`, and with the switch on the

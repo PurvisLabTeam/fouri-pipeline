@@ -780,6 +780,31 @@ def test_embedding_settings_keep_the_ticked_runs_and_the_setup(experiment: Exper
     }
 
 
+FROM_THE_SECOND_WELL = _nuc_area_between("from the second well", 34, 100)
+DEFAULT_RUN = {
+    "method": "PHATE",
+    "dims": 3,
+    "top_n": 6,
+    "settings": {"knn": 80, "t": "auto", "gamma": 1, "decay": 40, "n_pca": 100},
+}
+
+
+def test_embedding_settings_with_no_setup_use_every_feature_and_sample(experiment: Experiment) -> None:
+    varied_cell_data(experiment)
+    exp = with_metadata(experiment, "B02", sample_ID=3)
+    exp = with_metadata(exp, "C02", sample_ID=1)
+    exp = with_filters(exp, [FROM_THE_SECOND_WELL])
+    run.build_cell_table(exp, filters=[FROM_THE_SECOND_WELL["name"]])
+    features = list(ad.read_h5ad(io.adata_path(exp)).var_names)
+
+    settings = embedding_settings(exp)
+
+    assert settings is not None
+    kept = dict(settings)
+    assert kept.pop("runs") == [DEFAULT_RUN]
+    assert kept == {"chosen": features, "samples": [1, 2], "ranking_k": 100, "seed": 42, "values": "original"}
+
+
 @pytest.mark.parametrize(
     ("arguments", "code", "recorded"),
     [

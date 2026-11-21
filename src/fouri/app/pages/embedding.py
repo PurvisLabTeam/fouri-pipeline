@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import copy
 from collections import Counter
 from dataclasses import dataclass, field
 from typing import Any, cast
@@ -17,7 +16,6 @@ from fouri.app.cells import CONDITION, Cells, add_groups, load_cells
 from fouri.app.embedding_figures import LONGEST, SHORTEST, box_shape, data_proportions
 from fouri.app.embeddings import (
     COMBAT,
-    DEFAULT_SETUP,
     ORIGINAL,
     RECORDS,
     embedding_keys,
@@ -41,7 +39,7 @@ from fouri.app.steps import default
 from fouri.app.theme import on_white_panel, restyle
 from fouri.config import Experiment
 from fouri.embedding import Method, Run, rank_features, run_key
-from fouri.embedding_setup import SETTING_LABELS, saved_setup, setup_runs
+from fouri.embedding_setup import SETTING_LABELS, default_setup, saved_setup, setup_runs
 from fouri.io import COMBAT_LAYER, adata_sub_path, read_info_file
 from fouri.parallel import error_in_words
 from fouri.plots import plot_embedding
@@ -71,6 +69,8 @@ VALUES_GONE = (
 VIEW_TAB = "View embeddings"
 SETUP_TAB = "Set up an embedding"
 INDEPENDENT = "Leave out DNA and EdU to keep them as an independent check on the embedding."
+MAX_CHIPS = 10
+FEATURES_CHOSEN = "{chosen} of {offered} features chosen"
 VALUES_HINT = "Enter one or more values separated by commas (e.g. 40, 80); one embedding is made per combination."
 RANKING_TITLE = "Feature ranking: Laplacian score on the chosen features' neighbor graph (lower = smoother)"
 NO_SUBSAMPLE = (
@@ -386,7 +386,7 @@ class _SetupTab:
             self.unreadable = ""
         except ValueError as error:
             saved, self.unreadable = None, CANT_READ.format(reason=error)
-        setup = copy.deepcopy(saved if saved is not None else DEFAULT_SETUP)
+        setup = saved if saved is not None else default_setup(list(self.options), list(self.samples))
         chosen = set(setup["chosen"])
         self.chosen = [column for column in self.options if column in chosen]
         self.left_out = ""
@@ -418,14 +418,20 @@ class _SetupTab:
                 self.unreadable_line.set_visibility(bool(self.unreadable))
                 self.left_out_line = ui.label(self.left_out).classes("text-sm text-warning whitespace-pre-wrap")
                 self.left_out_line.set_visibility(bool(self.left_out))
-                ui.select(
-                    self.options,
-                    value=list(self.chosen),
-                    multiple=True,
-                    with_input=True,
-                    label="Features for the neighbor graph",
-                    on_change=self.new_picked,
-                ).props("use-chips").classes("w-full")
+                with ui.row().classes("w-full no-wrap items-center gap-1"):
+                    self.feature_field = ui.select(
+                        self.options,
+                        value=list(self.chosen),
+                        multiple=True,
+                        with_input=True,
+                        label="Features for the neighbor graph",
+                        on_change=self.new_picked,
+                    ).classes("grow min-w-0")
+                    ui.button("All", on_click=lambda: self.feature_field.set_value(list(self.options))).props(
+                        "flat dense no-caps"
+                    )
+                    ui.button("None", on_click=lambda: self.feature_field.set_value([])).props("flat dense no-caps")
+                self.show_chosen()
                 ui.label(INDEPENDENT).classes("text-xs muted -mt-1")
                 if self.samples:
                     ui.select(
@@ -551,6 +557,7 @@ class _SetupTab:
         e.sender.run_method("updateInputValue", "")
         chosen = set(e.value or [])
         self.chosen = [column for column in self.options if column in chosen]
+        self.show_chosen()
         self.check_top_n()
         self.list_runs()
         self.show_used()
@@ -653,6 +660,15 @@ class _SetupTab:
         self.count_line.text = (
             f"{_count(len(ticked), 'embedding')}, about {time_text(total)}{cells} ({parallel} in parallel on this PC)."
         )
+
+    def show_chosen(self) -> None:
+        field = self.feature_field
+        if len(self.chosen) > MAX_CHIPS:
+            field.props(remove="use-chips")
+            field.props["display-value"] = FEATURES_CHOSEN.format(chosen=len(self.chosen), offered=len(self.options))
+        else:
+            field.props(remove="display-value")
+            field.props("use-chips")
 
     def show_used(self) -> None:
         self.used.clear()

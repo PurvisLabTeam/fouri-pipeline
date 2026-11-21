@@ -85,6 +85,7 @@ DESCRIPTIONS = {
 WELL_WORKER_STEPS = (Step.CONVERT, Step.ALIGN, Step.MEASURE)
 
 RUN_PAGE_STEPS: tuple[Step, ...] = tuple(step for step in Step if step not in (Step.EXPORT, Step.FINETUNE))
+OVERWRITE_STEPS: tuple[Step, ...] = (*PER_WELL_STEPS, Step.EMBEDDING)
 
 
 def _parameters(step: Step) -> dict[str, inspect.Parameter]:
@@ -130,7 +131,7 @@ def settings_for(step: Step, shown: Mapping[str, Any], *, overwrite: bool, worke
     """Return the settings object a step's card sends to its program."""
     parameters = _parameters(step)
     settings: dict[str, Any] = {}
-    if step in PER_WELL_STEPS and "overwrite" in parameters:
+    if step in OVERWRITE_STEPS and "overwrite" in parameters:
         settings["overwrite"] = overwrite
     if workers is not None and step in WELL_WORKER_STEPS and "n_workers" in parameters:
         settings["n_workers"] = workers

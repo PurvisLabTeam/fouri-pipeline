@@ -25,6 +25,7 @@ from fouri.app.shell import page_frame, running_line
 from fouri.app.state import POLL_SECONDS, STATE, kept_choices, run_going, stop_run
 from fouri.app.steps import (
     DESCRIPTIONS,
+    OVERWRITE_STEPS,
     RUN_PAGE_STEPS,
     Setting,
     can_tick,
@@ -36,7 +37,8 @@ from fouri.app.steps import (
     whole_number,
 )
 from fouri.config import Experiment, load_config
-from fouri.embedding_setup import embedding_settings
+from fouri.embedding_setup import embedding_settings, saved_setup
+from fouri.io import adata_path
 from fouri.metadata import normalize_well, plate_sort_key
 from fouri.preprocess import changed_wells
 from fouri.run import STEP_NAMES
@@ -67,7 +69,8 @@ NO_FILTERS = "No filters switched on."
 FILTERS_UNREADABLE = "The saved filters can't be read. Fix them on the Filters page."
 NO_LABELS = "No labels switched on."
 LABELS_UNREADABLE = "The saved labels can't be read. Fix them on the Labels & gates page."
-NO_EMBEDDING_SETUP = "Set up the embeddings on the Embedding page first."
+NO_CELL_TABLE = "Run Build cell table first."
+DEFAULT_EMBEDDING_SETUP = "No set-up saved: the default set-up is used (every feature, every sample)."
 EMBEDDING_UNREADABLE = "The embedding set-up can't be read. Save it again on the Embedding page."
 ALL_SKIPPED = "Every embedding set up is skipped. Tick some on the Embedding page."
 NO_BATCH_SETUP = "Set up batch correction on the Batch effects page first."
@@ -232,14 +235,15 @@ def _labels_line(exp: Experiment) -> bool:
 
 def _embedding_line(exp: Experiment) -> bool:
     try:
-        settings = embedding_settings(exp)
+        saved = saved_setup(exp)
     except ValueError:
         ui.label(EMBEDDING_UNREADABLE).classes("text-xs text-negative mt-1")
         return False
-    if settings is None:
-        ui.label(NO_EMBEDDING_SETUP).classes("text-xs mt-1")
-        return False
-    count = len(settings["runs"])
+    if saved is None:
+        ui.label(f"1 embedding. {DEFAULT_EMBEDDING_SETUP}").classes("text-xs mt-1")
+        return True
+    settings = embedding_settings(exp)
+    count = len(settings["runs"]) if settings is not None else 0
     if not count:
         ui.label(ALL_SKIPPED).classes("text-xs mt-1")
         return False
@@ -333,7 +337,7 @@ def _step_card(
                 if step == Step.EMBEDDING and not _embedding_line(exp):
                     ticked[step] = False
                     box.disable()
-            if step in PER_WELL_STEPS:
+            if step in OVERWRITE_STEPS:
                 ui.switch("Overwrite").bind_value(overwrite, step).props("dense")
         settings = shown_settings(step)
         if settings:
@@ -493,12 +497,17 @@ def _content(exp: Experiment) -> None:
         embedding: dict[str, Any] | None = None
         if Step.EMBEDDING in chosen:
             try:
-                embedding = embedding_settings(load_config(exp.config_path, announce=False))
+                current = load_config(exp.config_path, announce=False)
+                if saved_setup(current) is not None:
+                    embedding = embedding_settings(current)
+                elif Step.TABLE not in chosen and not adata_path(current).exists():
+                    ui.notify(NO_CELL_TABLE, type="negative")
+                    return
             except (OSError, ValueError) as error:
                 ui.notify(f"The run could not start: {error}", type="negative")
                 return
-            if embedding is None or not embedding["runs"]:
-                ui.notify(NO_EMBEDDING_SETUP if embedding is None else ALL_SKIPPED, type="negative")
+            if embedding is not None and not embedding["runs"]:
+                ui.notify(ALL_SKIPPED, type="negative")
                 return
         filters: list[str] = []
         labels: list[str] = []
