@@ -13,8 +13,6 @@ from fouri.app.figures import cells_line
 from fouri.app.gates import RECTANGLE, _numbers, plotted
 from fouri.plots import FONT, GROUP_COLORS
 
-SHOWN_POINTS = 30_000
-SEED = 0
 NO_CLASS = "no class"
 NO_CLASS_COLOR = "#A8A3BC"
 GUIDE_COLOR = "#6C6885"
@@ -111,10 +109,12 @@ def gate_figure(
     table: pd.DataFrame,
     rule: Mapping[str, Any],
     classes: pd.Categorical,
+    drawn: pd.Index,
     titles: tuple[str, str],
     guides: tuple[float, float] | None,
     covered: int,
     filtered: int,
+    per_well: int,
 ) -> tuple[go.Figure, str]:
     log_x, log_y = bool(rule.get("x_log10")), bool(rule.get("y_log10"))
     raw_x, raw_y = _numbers(table, str(rule["x"])), _numbers(table, str(rule["y"]))
@@ -128,10 +128,7 @@ def gate_figure(
     at_or_below = int(with_value.sum()) - int(drawable.sum())
     x, y = plotted(table, str(rule["x"]), log_x), plotted(table, str(rule["y"]), log_y)
 
-    rows = np.flatnonzero(drawable)
-    sampled = rows.size > SHOWN_POINTS
-    if sampled:
-        rows = np.sort(np.random.default_rng(SEED).choice(rows, SHOWN_POINTS, replace=False))
+    rows = np.flatnonzero(drawable & table.index.isin(drawn))
     codes = np.asarray(classes.codes)[rows]
     names = [str(name) for name in classes.categories]
 
@@ -173,7 +170,7 @@ def gate_figure(
         len(table) + covered + filtered,
         covered=covered,
         filtered=filtered,
-        sampled=sampled,
+        per_well=per_well,
         no_value=no_value,
         at_or_below=at_or_below,
     )

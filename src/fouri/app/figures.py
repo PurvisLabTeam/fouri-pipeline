@@ -107,6 +107,7 @@ def cells_line(
     filtered: int = 0,
     not_chosen: int = 0,
     sampled: bool = False,
+    per_well: int = 0,
     no_value: int = 0,
     at_or_below: int = 0,
     outliers: int = 0,
@@ -130,6 +131,8 @@ def cells_line(
         reasons.append(f"{not_chosen:,} in samples not chosen")
     if sampled:
         reasons.append("random sample")
+    if per_well > 0:
+        reasons.append(f"{per_well:,} per well")
     if hidden:
         reasons.append(", ".join(hidden) + " hidden")
     return f"{count} ({'; '.join(reasons)})" if reasons else count

@@ -6,12 +6,14 @@ cell table. `add_derived_features` adds the derived features to the cell table. 
 `standardize_columns` computes z-scores. `suggest_cutoffs` computes the suggested cut-offs for a
 feature. `middle_values` selects the values used for the suggested cut-offs. `curve_range` computes
 the range of the values' density. `threshold_labels` assigns values to classes by cut-offs.
+`stratified_rows` draws a random subsample of cells stratified by well.
 """
 
 from __future__ import annotations
 
 import warnings
 from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
 from enum import StrEnum
 from typing import Final
 
@@ -25,12 +27,14 @@ from skimage.filters import threshold_multiotsu, threshold_otsu
 
 from fouri.config import Experiment
 from fouri.io import cell_data_path, read_round_table, round_table_path
-from fouri.metadata import feature_prefix
+from fouri.metadata import feature_prefix, plate_sort_key
 from fouri.report import say
 
 DEFAULT_SDS: Final[float] = 3.0
-
+DEFAULT_CELLS_PER_WELL: Final[int] = 2000
 MEASURES: Final[list[str]] = ["nuc_mean", "ring_mean", "total_nuc_protein", "nuc_cyto_ratio"]
+STRATA_SEED: Final[int] = 0
+
 _CHANNEL_SUFFIXES = [*MEASURES, "covered"]
 
 _SHAPE_IDENTITY: Final[list[str]] = [
@@ -49,6 +53,26 @@ _OBS_NAMES = {"treatment_time": "treatment time"}
 _NO_LABEL = np.array(None)
 
 _OTSU_BINS = 1024
+
+
+@dataclass(frozen=True)
+class Strata:
+    """A random subsample of cells stratified by well, drawn by `stratified_rows`.
+
+    Attributes
+    ----------
+    rows : pd.Index
+        The row labels of the cells that were drawn, in the order of the index that was passed to
+        `stratified_rows`.
+    per_well : int
+        The number of cells drawn from each well. 0 when no cell is shown.
+    excluded : list[str]
+        The wells that do not have any shown cells, sorted by plate row, then by column.
+    """
+
+    rows: pd.Index
+    per_well: int
+    excluded: list[str]
 
 
 class Threshold(StrEnum):
@@ -71,6 +95,54 @@ class Threshold(StrEnum):
     OTSU = "Otsu"
     OTSU_2CUT = "Otsu, 2 cut"
     VALLEY = "Valley"
+
+
+def stratified_rows(wells: pd.Series, shown: pd.Series, cap: int, *, seed: int = STRATA_SEED) -> Strata:
+    """Draw a random subsample of the cells shown on the page by well.
+
+    Parameters
+    ----------
+    wells : pd.Series
+        The well of each cell (e.g., `B02`), indexed by the cell's row.
+    shown : pd.Series
+        Whether each cell is shown on the page, aligned on the index of `wells`. On the Labels page,
+        a shown cell is kept by the saved filters and has a value to plot.
+    cap : int
+        The maximum number of cells to draw from each well. Must be at least 1. Every well gives the
+        same number of cells: `cap`, or the minimum number of shown cells for a well. For example,
+        a `cap` of 2,000 and wells with 5,000, 3,000, and 800 shown cells give 800 cells per well.
+        A well with no shown cell is excluded.
+    seed : int, default=STRATA_SEED
+        The random seed of the draw. One generator draws the wells in plate order.
+
+    Returns
+    -------
+    Strata
+        The `Strata` object with the rows drawn, the number drawn from each well, and the wells that
+        were excluded.
+
+    Raises
+    ------
+    ValueError
+        If `cap` is less than 1.
+    """
+    if cap < 1:
+        raise ValueError(f"Subsample cap parameter must be >= 1. Got {cap}.")
+    well_counts = shown.groupby(wells).sum()
+    drawn_wells = sorted(well_counts[well_counts > 0].index, key=plate_sort_key)
+    excluded = sorted(well_counts[well_counts == 0].index, key=plate_sort_key)
+    if drawn_wells == []:
+        return Strata(rows=pd.Index([]), per_well=0, excluded=excluded)
+
+    drawn = pd.Series(False, index=wells.index, dtype=bool)
+    per_well = min(cap, int(well_counts[well_counts > 0].min()))
+    rng = np.random.default_rng(seed)
+    for well in drawn_wells:
+        cells = wells.index[(wells == well) & shown]
+        draw = rng.choice(cells, size=per_well, replace=False)
+        drawn.loc[draw] = True
+
+    return Strata(rows=wells[drawn].index, per_well=per_well, excluded=excluded)
 
 
 def measured_columns(exp: Experiment) -> list[str]:
