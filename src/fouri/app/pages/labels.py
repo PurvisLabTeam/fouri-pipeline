@@ -17,7 +17,7 @@ import plotly.graph_objects as go
 from nicegui import run, ui
 from nicegui.events import GenericEventArguments, ValueChangeEventArguments
 
-from fouri.app.cells import Cells, load_cells
+from fouri.app.cells import WELL, Cells, load_cells
 from fouri.app.dialogs import ask
 from fouri.app.embeddings import sample_names, sample_number
 from fouri.app.figures import cells_line
@@ -39,7 +39,15 @@ from fouri.app.shell import empty_state, page_frame
 from fouri.app.state import STATE
 from fouri.app.theme import restyle
 from fouri.config import Experiment
-from fouri.features import DEFAULT_SDS, Threshold, middle_values, suggest_cutoffs
+from fouri.features import (
+    DEFAULT_CELLS_PER_WELL,
+    DEFAULT_SDS,
+    Strata,
+    Threshold,
+    middle_values,
+    stratified_rows,
+    suggest_cutoffs,
+)
 from fouri.io import read_info_file
 from fouri.labels import LabelRule, label_cells, saved_labels
 from fouri.plots import plot_threshold_histogram
@@ -67,6 +75,9 @@ RATIO = re.compile(r"\s*(\w+)\s*/\s*(\w+)\s*")
 RATIO_MARKERS = ("prb", "rb")
 NO_SAMPLE = "Choose at least one sample."
 BAD_SDS = "Standard deviations: enter a number above 0."
+CELLS_PER_WELL_LABEL = "Cells per well"
+BAD_CELLS_PER_WELL = "Cells per well: enter a whole number, 1 or more."
+LEFT_OUT = "Left out, with no cell shown: {wells}."
 NO_NAME = "Name the label column."
 INCLUDED = "included"
 INCLUDED_TAKEN = 'Build cell table adds a column "included". Choose another name.'
@@ -112,6 +123,7 @@ class _Threshold:
     cutoffs: list[float]
     classes: list[str]
     sds: float | None
+    cells_per_well: int | None
 
 
 @dataclass
@@ -121,6 +133,7 @@ class _Gates:
     log_x: bool
     log_y: bool
     gates: list[dict[str, Any]]
+    cells_per_well: int | None
 
 
 @dataclass
@@ -176,6 +189,19 @@ def _as_saved(value: float) -> int | float:
 
 def _good_sds(sds: float | None) -> bool:
     return sds is not None and np.isfinite(sds) and sds > 0
+
+
+def _cells_per_well(value: Any) -> int | None:
+    number = _number(value)
+    return int(number) if number is not None and number.is_integer() and number >= 1 else None
+
+
+def _saved_cells_per_well(saved: Mapping[str, Any]) -> int | None:
+    return _cells_per_well(saved.get("cells_per_well")) if "cells_per_well" in saved else DEFAULT_CELLS_PER_WELL
+
+
+def _left_out(strata: Strata) -> str:
+    return LEFT_OUT.format(wells=", ".join(strata.excluded)) if strata.excluded else ""
 
 
 def _reason(error: Exception) -> str:
@@ -392,6 +418,7 @@ class _LabelsPage:
                 with ui.row().classes("items-center gap-2"):
                     self.spinner = ui.spinner(size="sm")
                     self.line = ui.label().classes("text-sm muted")
+                self.left_line = ui.label().classes("text-sm muted")
         self.refresh_tabs()
         ui.timer(MODE_SECONDS, self.follow_mode)
         ui.timer(0, self.start, once=True)
@@ -511,7 +538,9 @@ class _LabelsPage:
                 column,
                 use,
                 LabelRule.GATES,
-                gates=_Gates(_text(saved.get("x")), _text(saved.get("y")), log_x, log_y, gates),
+                gates=_Gates(
+                    _text(saved.get("x")), _text(saved.get("y")), log_x, log_y, gates, _saved_cells_per_well(saved)
+                ),
                 saved_at=index,
             )
         samples = (
@@ -527,6 +556,7 @@ class _LabelsPage:
             cutoffs=_numbers(saved.get("cutoffs")),
             classes=[_text(name) for name in classes] if isinstance(classes, list) else [],
             sds=sds,
+            cells_per_well=_saved_cells_per_well(saved),
         )
         return _Label(column, use, LabelRule.THRESHOLD, threshold=threshold, saved_at=index)
 
@@ -534,7 +564,7 @@ class _LabelsPage:
         feature = self.ratio or (
             NEW_FEATURE if NEW_FEATURE in self.cells.features else next(iter(self.cells.features), None)
         )
-        threshold = _Threshold(feature, list(self.samples), [], list(NEW_CLASSES), DEFAULT_SDS)
+        threshold = _Threshold(feature, list(self.samples), [], list(NEW_CLASSES), DEFAULT_SDS, DEFAULT_CELLS_PER_WELL)
         suggestions = await self.suggestions_for(threshold)
         if Threshold.OTSU in suggestions:
             threshold.cutoffs = [_rounded(suggestions[Threshold.OTSU][0])]
@@ -546,40 +576,57 @@ class _LabelsPage:
         second = markers[1] if len(markers) > 1 else markers[0]
         x = self.menu[first][_opening_measure(list(self.menu[first]))]
         y = self.menu[second][_opening_measure(list(self.menu[second]))]
-        return _Gates(x, y, False, False, [])
+        return _Gates(x, y, False, False, [], DEFAULT_CELLS_PER_WELL)
 
     def chosen(self, threshold: _Threshold) -> npt.NDArray[np.bool_]:
         if not self.samples or self.sample_ids is None:
-            return np.ones(len(self.table), dtype=bool)
-        return self.sample_ids.loc[self.table.index].isin(threshold.samples).to_numpy(dtype=bool)
+            return np.ones(len(self.cells.table), dtype=bool)
+        return self.sample_ids.isin(threshold.samples).to_numpy(dtype=bool)
 
-    def threshold_values(self, threshold: _Threshold) -> tuple[npt.NDArray[np.float64], int, int]:
-        feature = threshold.feature
-        if feature is None or feature not in self.table.columns:
-            return np.array([], dtype=np.float64), 0, 0
-        chosen_mask = self.chosen(threshold)
-        chosen = self.table[feature].to_numpy(dtype=np.float64, na_value=np.nan)[chosen_mask]
-        finite = chosen[np.isfinite(chosen)]
-        return finite, len(self.table) - int(chosen_mask.sum()), int(chosen.size - finite.size)
+    def threshold_values(self, threshold: _Threshold) -> tuple[npt.NDArray[np.float64], int, int, Strata]:
+        table = self.cells.table
+        feature, cap = threshold.feature, threshold.cells_per_well
+        if feature is None or feature not in table.columns or cap is None:
+            return np.array([], dtype=np.float64), 0, 0, Strata(table.index[:0], 0, [])
+        values = table[feature].to_numpy(dtype=np.float64, na_value=np.nan)
+        chosen = self.chosen(threshold)
+        shown = table.index.isin(self.table.index)
+        finite = np.isfinite(values)
+        usable = pd.Series(shown & finite, index=table.index)
+        strata = stratified_rows(table[WELL][chosen], usable[chosen], cap)
+        drawn = values[table.index.get_indexer(strata.rows)]
+        return drawn, int((shown & ~chosen).sum()), int((shown & chosen & ~finite).sum()), strata
 
     async def suggestions_for(self, threshold: _Threshold) -> Suggestions:
-        if not _good_sds(threshold.sds) or (self.samples and not threshold.samples):
+        if (
+            not _good_sds(threshold.sds)
+            or threshold.cells_per_well is None
+            or (self.samples and not threshold.samples)
+        ):
             return {}
         assert threshold.sds is not None
-        key = (threshold.feature, tuple(threshold.samples), threshold.sds, self.every_cell)
+        key = (threshold.feature, tuple(threshold.samples), threshold.sds, threshold.cells_per_well, self.every_cell)
         if key not in self.suggestions:
-            values, _, _ = self.threshold_values(threshold)
+            values, _, _, _ = self.threshold_values(threshold)
             self.suggestions[key] = await run.io_bound(_suggest, values, threshold.sds)
         return self.suggestions[key]
 
-    async def guides_for(self, gates: _Gates) -> tuple[float, float] | None:
-        key = (gates.x, gates.y, gates.log_x, gates.log_y, self.every_cell)
+    def gate_strata(self, gates: _Gates, cap: int) -> Strata:
+        table = self.cells.table
+        x = plotted(table, gates.x, gates.log_x)
+        y = plotted(table, gates.y, gates.log_y)
+        shown = table.index.isin(self.table.index) & np.isfinite(x) & np.isfinite(y)
+        return stratified_rows(table[WELL], pd.Series(shown, index=table.index), cap)
+
+    async def guides_for(self, gates: _Gates, strata: Strata) -> tuple[float, float] | None:
+        key = (gates.x, gates.y, gates.log_x, gates.log_y, gates.cells_per_well, self.every_cell)
         if key not in self.guides:
-            x = plotted(self.table, gates.x, gates.log_x)
-            y = plotted(self.table, gates.y, gates.log_y)
-            drawable = np.isfinite(x) & np.isfinite(y)
-            gx = await run.io_bound(_otsu, x[drawable])
-            gy = await run.io_bound(_otsu, y[drawable])
+            table = self.cells.table
+            positions = table.index.get_indexer(strata.rows)
+            x = plotted(table, gates.x, gates.log_x)[positions]
+            y = plotted(table, gates.y, gates.log_y)[positions]
+            gx = await run.io_bound(_otsu, x)
+            gy = await run.io_bound(_otsu, y)
             self.guides[key] = (gx, gy) if gx is not None and gy is not None else None
         return self.guides[key]
 
@@ -606,11 +653,15 @@ class _LabelsPage:
             rule["set_on_samples"] = list(threshold.samples) if self.samples else []
             if threshold.sds is not None:
                 rule["sds"] = _as_saved(threshold.sds)
+            if threshold.cells_per_well is not None:
+                rule["cells_per_well"] = threshold.cells_per_well
             return rule
         gates = label.gates
         assert gates is not None
         spans = self.spans(gates)
         rule.update({"x": gates.x, "y": gates.y, "x_log10": gates.log_x, "y_log10": gates.log_y})
+        if gates.cells_per_well is not None:
+            rule["cells_per_well"] = gates.cells_per_well
         rule["gates"] = [
             {
                 "class": _text(gate["class"]).strip(),
@@ -663,6 +714,8 @@ class _LabelsPage:
                 return NO_SAMPLE
             if not _good_sds(threshold.sds):
                 return BAD_SDS
+            if threshold.cells_per_well is None:
+                return BAD_CELLS_PER_WELL
         else:
             gates = label.gates
             assert gates is not None
@@ -670,6 +723,8 @@ class _LabelsPage:
                 return NO_GATE
             if not all(_text(gate["class"]).strip() for gate in gates.gates):
                 return NO_CLASS_NAME
+            if gates.cells_per_well is None:
+                return BAD_CELLS_PER_WELL
         return self.problem
 
     def build_editor(self) -> None:
@@ -716,6 +771,7 @@ class _LabelsPage:
         ui.number(SDS_LABEL, value=threshold.sds, step=SDS_STEP, on_change=lambda e: self.set_sds(e.value)).props(
             f"debounce={TYPING_MS}"
         ).classes("w-full")
+        self.cells_per_well_box(threshold.cells_per_well)
         self.suggestion_row = ui.row().classes("gap-1")
         ui.label("Class names").classes(SECTION_TITLE)
         with ui.row().classes("w-full no-wrap gap-1"):
@@ -731,6 +787,7 @@ class _LabelsPage:
         ui.checkbox("log10", value=gates.log_x, on_change=lambda e: self.set_axis("log_x", bool(e.value)))
         _picker(self.menu, "y", gates.y, lambda column: self.set_axis("y", column))
         ui.checkbox("log10", value=gates.log_y, on_change=lambda e: self.set_axis("log_y", bool(e.value)))
+        self.cells_per_well_box(gates.cells_per_well)
         ui.checkbox("Suggest a threshold on each axis (Otsu)", value=self.suggest, on_change=self.set_suggest)
         if self.suggest:
             with ui.row().classes("items-end no-wrap gap-2 w-full"):
@@ -755,6 +812,16 @@ class _LabelsPage:
                 self.swatches.append((gate, swatch))
         ui.label(GATES_HINT).classes("text-xs muted")
         self.class_list = ui.column().classes("w-full gap-0")
+
+    def cells_per_well_box(self, value: int | None) -> None:
+        ui.number(
+            CELLS_PER_WELL_LABEL,
+            value=value,
+            min=1,
+            step=1,
+            precision=0,
+            on_change=lambda e: self.set_cells_per_well(e.value),
+        ).props(f"debounce={TYPING_MS}").classes("w-full")
 
     def color_swatches(self) -> None:
         names = list(dict.fromkeys(_text(gate["class"]).strip() for gate, _ in self.swatches))
@@ -797,9 +864,9 @@ class _LabelsPage:
         self.spinner.set_visibility(True)
         try:
             if self.label.mode is LabelRule.THRESHOLD:
-                fig, line, message, config = await self.threshold_figure(ticket)
+                fig, line, message, config, left = await self.threshold_figure(ticket)
             else:
-                fig, line, message, config = await self.gates_figure()
+                fig, line, message, config, left = await self.gates_figure()
         finally:
             if ticket == self.ticket:
                 self.spinner.set_visibility(False)
@@ -809,24 +876,29 @@ class _LabelsPage:
         self.message.text = message
         self.message.set_visibility(bool(message))
         self.line.text = line
+        self.left_line.text = left
+        self.left_line.set_visibility(bool(left))
         self.plot.set_visibility(fig is not None)
         self.show()
 
-    async def threshold_figure(self, ticket: int) -> tuple[go.Figure | None, str, str, dict[str, Any]]:
+    async def threshold_figure(self, ticket: int) -> tuple[go.Figure | None, str, str, dict[str, Any], str]:
         threshold = self.label.threshold
         assert threshold is not None
         if self.samples and not threshold.samples:
             self.show_suggestions({})
-            return None, "", NO_SAMPLE, HISTOGRAM_CONFIG
+            return None, "", NO_SAMPLE, HISTOGRAM_CONFIG, ""
         if not _good_sds(threshold.sds):
             self.show_suggestions({})
-            return None, "", BAD_SDS, HISTOGRAM_CONFIG
+            return None, "", BAD_SDS, HISTOGRAM_CONFIG, ""
+        if threshold.cells_per_well is None:
+            self.show_suggestions({})
+            return None, "", BAD_CELLS_PER_WELL, HISTOGRAM_CONFIG, ""
         assert threshold.sds is not None
         suggestions = await self.suggestions_for(threshold)
         if ticket != self.ticket:
-            return None, "", "", HISTOGRAM_CONFIG
+            return None, "", "", HISTOGRAM_CONFIG, ""
         self.show_suggestions(suggestions)
-        values, not_chosen, no_value = self.threshold_values(threshold)
+        values, not_chosen, no_value, strata = self.threshold_values(threshold)
         feature = self.cells.features.get(threshold.feature or "")
         title = feature.title if feature is not None else _text(threshold.feature)
         try:
@@ -834,26 +906,31 @@ class _LabelsPage:
                 _histogram, values, list(threshold.cutoffs), threshold.sds, title, self.lines
             )
         except (ValueError, np.linalg.LinAlgError) as error:
-            return None, "", str(error), HISTOGRAM_CONFIG
+            return None, "", str(error), HISTOGRAM_CONFIG, _left_out(strata)
         line = cells_line(
             int(values.size) - beyond,
             len(self.cells.table),
             covered=self.covered,
             filtered=self.filtered,
             not_chosen=not_chosen,
+            per_well=strata.per_well,
             no_value=no_value,
             beyond_sds=beyond,
             sds=threshold.sds,
         )
-        return fig, line, "", HISTOGRAM_CONFIG
+        return fig, line, "", HISTOGRAM_CONFIG, _left_out(strata)
 
-    async def gates_figure(self) -> tuple[go.Figure | None, str, str, dict[str, Any]]:
+    async def gates_figure(self) -> tuple[go.Figure | None, str, str, dict[str, Any], str]:
         gates = self.label.gates
         assert gates is not None
         missing = [column for column in (gates.x, gates.y) if column not in self.table.columns]
         if missing:
-            return None, "", f'The cells have no column "{missing[0]}". Choose another feature.', GATES_CONFIG
-        self.guide_lines = await self.guides_for(gates) if self.suggest else None
+            return None, "", f'The cells have no column "{missing[0]}". Choose another feature.', GATES_CONFIG, ""
+        if gates.cells_per_well is None:
+            self.guide_lines = None
+            return None, "", BAD_CELLS_PER_WELL, GATES_CONFIG, ""
+        strata = self.gate_strata(gates, gates.cells_per_well)
+        self.guide_lines = await self.guides_for(gates, strata) if self.suggest else None
         classes = self.classes
         if classes is None:
             classes = pd.Categorical([None] * len(self.table), categories=[])
@@ -863,13 +940,15 @@ class _LabelsPage:
             self.table,
             self.plot_rule(gates),
             classes,
+            strata.rows,
             titles,
             self.guide_lines,
             self.covered,
             self.filtered,
+            strata.per_well,
         )
         fig.update_layout(dragmode=self.dragmode)
-        return fig, line, "", GATES_CONFIG
+        return fig, line, "", GATES_CONFIG, _left_out(strata)
 
     def axis_title(self, column: str, log: bool) -> str:
         feature = self.cells.features.get(column)
@@ -942,6 +1021,16 @@ class _LabelsPage:
         if sds == threshold.sds:
             return
         threshold.sds = sds
+        await self.draw()
+
+    async def set_cells_per_well(self, value: Any) -> None:
+        settings = self.label.threshold if self.label.mode is LabelRule.THRESHOLD else self.label.gates
+        if settings is None:
+            return
+        cells_per_well = _cells_per_well(value)
+        if cells_per_well == settings.cells_per_well:
+            return
+        settings.cells_per_well = cells_per_well
         await self.draw()
 
     async def set_two(self, value: Any) -> None:
