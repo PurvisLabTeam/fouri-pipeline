@@ -1,3 +1,14 @@
+"""Plotly figures for the Batch effects page.
+
+`shares_figure` plots the variance explained by batch. `classifier_figure` plots the balanced
+accuracy of the batch classifier per condition. `violin_figure` plots the z-scores per batch.
+`adjustment_figure` plots ComBat's mean adjustment per batch. The figures of `shares_figure`,
+`classifier_figure`, and `violin_figure` show the values before correction beside the values after
+correction (`fouri.batch.correct_batches`). The most affected features are those with the largest
+variance explained by batch before correction. The most adjusted features are those with the largest
+mean absolute adjustment over the batches. Each feature is shown by the title in `names`.
+"""
+
 from __future__ import annotations
 
 from collections.abc import Mapping
@@ -51,6 +62,7 @@ def _by_name(entry: Mapping[str, Any], names_key: str, values_key: str) -> pd.Se
 
 
 def shares_figure(live: LiveNumbers, saved: SavedCorrection | None, names: Mapping[str, str]) -> go.Figure:
+    """Plot the variance explained by batch for the live `top` features, before and after."""
     fig = go.Figure()
     if live.metrics is not None:
         top = list(live.metrics.top)
@@ -83,6 +95,7 @@ def shares_figure(live: LiveNumbers, saved: SavedCorrection | None, names: Mappi
 
 
 def classifier_figure(live: LiveNumbers, saved: SavedCorrection | None) -> go.Figure:
+    """Plot balanced accuracy per condition: before, after, on shuffled batches, and chance."""
     fig = go.Figure()
     low = 0.0
     if live.metrics is not None:
@@ -158,6 +171,7 @@ def _columns(entry: h5py.Dataset | h5py.Group, positions: list[int]) -> npt.NDAr
 
 
 def violin_figure(exp: Experiment, saved: SavedCorrection, condition: str, names: Mapping[str, str]) -> go.Figure:
+    """Plot violins per batch of a condition's `VIOLIN_FEATURES` most affected features."""
     shares = _by_name(saved.before, "features", "shares")
     features = [str(feature) for feature in shares.nlargest(VIOLIN_FEATURES).index]
     with h5py.File(adata_path(exp), "r") as file:
@@ -209,6 +223,7 @@ def violin_figure(exp: Experiment, saved: SavedCorrection, condition: str, names
 
 
 def adjustment_figure(saved: SavedCorrection, names: Mapping[str, str]) -> go.Figure:
+    """Plot the mean adjustment per batch for the `ADJUSTED_FEATURES` most adjusted features."""
     adjustment = saved.adjustment
     features = [str(feature) for feature in adjustment.abs().mean(axis=0).nlargest(ADJUSTED_FEATURES).index]
     fig = go.Figure(

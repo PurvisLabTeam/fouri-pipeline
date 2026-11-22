@@ -1,3 +1,12 @@
+"""Plotly figures of the Explore page, and the cells line under the cell pages' plots.
+
+`explore_figure` plots the cells kept on the Explore page as a `Kind` of plot, with the settings in
+a `Choices`, and returns the cells line. `cells_line` returns the cells line: the number of cells
+drawn of the total, and the number of cells left out, by reason. For example:
+
+    1,234 of 5,000 cells (120 under artifact masks; 3,646 filtered)
+"""
+
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -17,6 +26,8 @@ from fouri.plots import FONT, GROUP_COLORS, VALUE_SCALE
 
 
 class Kind(StrEnum):
+    """Kinds of plot offered on the Explore page. Each member's value is the option's label."""
+
     HISTOGRAM = "Histogram"
     SCATTER = "Scatter"
     DENSITY = "Density"
@@ -26,6 +37,8 @@ class Kind(StrEnum):
 
 @dataclass(frozen=True)
 class Choices:
+    """Plot settings chosen on the Explore page."""
+
     kind: Kind
     x: str
     y: str | None = None
@@ -114,6 +127,7 @@ def cells_line(
     beyond_sds: int = 0,
     sds: float = DEFAULT_SDS,
 ) -> str:
+    """Return the text giving the cells drawn of `total` and the cells left out, by reason."""
     count = f"{drawn:,} of {total:,} cells" if drawn < total else _plural(total, "cell")
     hidden = []
     if no_value:
@@ -139,6 +153,7 @@ def cells_line(
 
 
 def explore_figure(cells: Cells, choices: Choices, kept: pd.Series | None = None) -> tuple[go.Figure, str]:
+    """Plot the cells for `choices`, raising `ValueError` for a kind in `TWO_AXES` without `y`."""
     kind = choices.kind
     table = cells.table
     if kind is Kind.WELL_MAP:

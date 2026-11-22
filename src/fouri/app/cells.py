@@ -1,7 +1,13 @@
-"""The cells the cell pages start from: every measured well's cells, with metadata and groups.
+"""Cells of the measured wells for the cell pages, with metadata, groups, and derived features.
 
-Explore, Filters, Labels & gates and Batch effects read the per-well cell data files as soon as
-Measure cells has run for a well, so they do not wait for Build cell table.
+`load_cells` reads the cell data files of the measured wells (the wells whose Measure cells status
+is complete, `fouri.status.measured_wells`) into a `Cells`. The `Cells` is cached and shared
+between calls until the config, `info_exp.csv`, or a cell data file changes. `add_groups` adds the
+group columns: the metadata columns, `condition` when at least two condition columns have a value
+in a well of the table, `well`, `plate row`, and `plate column`. A well's `condition` is the well's
+values in those condition columns, joined by `CONDITION_JOIN`. Each group is an ordered categorical
+in natural order (`fouri.metadata.natural_key`), with `BLANK` for a blank value.
+`blank_as_missing` replaces `BLANK` with a missing value.
 """
 
 from __future__ import annotations
@@ -34,7 +40,7 @@ COVER = "_covered"
 
 @dataclass(frozen=True)
 class Cells:
-    """The cells of the measured wells, with their metadata, groups and derived features."""
+    """Cells of the measured wells, with the metadata, groups, and derived features added."""
 
     table: pd.DataFrame
     base: pd.DataFrame
@@ -84,6 +90,7 @@ def _in_natural_order(values: pd.Series) -> pd.Categorical:
 
 
 def add_groups(table: pd.DataFrame, exp: Experiment) -> list[str]:
+    """Add the group columns to a cell table in place and return the group names."""
     wells = table[WELL].astype(str)
     present = list(dict.fromkeys(wells))
     metadata = exp.well_metadata
@@ -119,6 +126,7 @@ def _as_built(base: pd.DataFrame, exp: Experiment) -> pd.DataFrame:
 
 
 def blank_as_missing(values: pd.Series) -> pd.Series:
+    """Return the values as text, with the group value `BLANK` replaced by a missing value."""
     text = values.astype("string")
     return text.mask(text.eq(BLANK))
 
@@ -158,14 +166,7 @@ def _load(exp: Experiment) -> Cells:
 
 
 def load_cells(exp: Experiment) -> Cells:
-    """Read every measured well's cells and add their metadata, groups and derived features.
-
-    A well is measured when its Measure cells status is complete; the others are ``missing``, in
-    plate order. The groups are the metadata columns, the condition, the well, and its plate row
-    and plate column, each an ordered category in natural order. The result is kept and read again
-    only when experiment.json, info_exp.csv or a well's cell data file changes, so ``table`` is
-    shared between calls: copy it before changing it.
-    """
+    """Return the cells of the measured wells, cached until the config or an input file changes."""
     global _saved
     read_from = _read_from(exp)
     if _saved is not None and _saved[0] == read_from:

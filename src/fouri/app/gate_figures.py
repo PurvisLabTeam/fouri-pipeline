@@ -1,3 +1,12 @@
+"""Plotly figure of the gates scatter on the Labels page.
+
+`gate_figure` plots the cells of a gates rule colored by class, with the gates and the Otsu guide
+lines, and returns the cells line (`fouri.app.figures.cells_line`). A cell is drawable when both of
+the cell's values are drawable (`fouri.app.gates`). Each axis range spans the `VIEW_PERCENTILES` of
+the drawable cells, widened by `VIEW_PAD` times the span on each side. `plot_ranges` returns those
+ranges. `class_color` returns the color of a class.
+"""
+
 from __future__ import annotations
 
 import math
@@ -27,6 +36,7 @@ DRAWING_TOOLS = ["drawclosedpath", "drawrect"]
 
 
 def class_color(index: int) -> str:
+    """Return the color of the class at `index`, cycling through `GROUP_COLORS`."""
     return GROUP_COLORS[index % len(GROUP_COLORS)]
 
 
@@ -43,6 +53,7 @@ def _view(values: npt.NDArray[np.float64]) -> tuple[float, float] | None:
 def plot_ranges(
     table: pd.DataFrame, rule: Mapping[str, Any]
 ) -> tuple[tuple[float, float] | None, tuple[float, float] | None]:
+    """Return the `x` and `y` ranges of the drawable cells, or None when no cell is drawable."""
     x = plotted(table, str(rule["x"]), bool(rule.get("x_log10")))
     y = plotted(table, str(rule["y"]), bool(rule.get("y_log10")))
     drawable = np.isfinite(x) & np.isfinite(y)
@@ -116,6 +127,7 @@ def gate_figure(
     filtered: int,
     per_well: int,
 ) -> tuple[go.Figure, str]:
+    """Plot the cells in `drawn` colored by class, with the gates, and return the cells line."""
     log_x, log_y = bool(rule.get("x_log10")), bool(rule.get("y_log10"))
     raw_x, raw_y = _numbers(table, str(rule["x"])), _numbers(table, str(rule["y"]))
     with_value = np.isfinite(raw_x) & np.isfinite(raw_y)
@@ -135,13 +147,13 @@ def gate_figure(
     fig = go.Figure()
     traces = [(name, class_color(index), rows[codes == index]) for index, name in enumerate(names)]
     traces.append((NO_CLASS, NO_CLASS_COLOR, rows[codes < 0]))
-    for name, color, picked in traces:
-        if name == NO_CLASS and picked.size == 0:
+    for name, color, class_rows in traces:
+        if name == NO_CLASS and class_rows.size == 0:
             continue
         fig.add_trace(
             go.Scattergl(
-                x=x[picked],
-                y=y[picked],
+                x=x[class_rows],
+                y=y[class_rows],
                 mode="markers",
                 name=name,
                 marker={"size": POINT_SIZE, "color": color, "opacity": POINT_OPACITY},
