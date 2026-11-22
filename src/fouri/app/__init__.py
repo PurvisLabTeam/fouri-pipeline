@@ -1,8 +1,7 @@
-"""The 4i app: the pipeline's pages in their own window.
+"""The 4i pipeline app, shown in a native window or in a browser tab.
 
-``main`` is what the ``fouri-pipeline`` launcher calls. Nothing else in fouri imports this
-package, and this module imports nicegui only inside ``main``, after pointing its storage at the
-user's app-data.
+`main`, the entry point of the `fouri-pipeline` launcher, starts the app. `main` imports NiceGUI
+after setting `NICEGUI_STORAGE_PATH` to the directory `storage_dir` returns.
 """
 
 from __future__ import annotations
@@ -20,12 +19,12 @@ ICON = Path(__file__).resolve().parent / "icons" / "fouri-pipeline.png"
 
 
 def storage_dir() -> Path:
-    """Return the folder NiceGUI keeps its storage in, inside the user's app-data."""
+    """Return NiceGUI's storage directory, `nicegui` in `fouri.io.app_data_dir`."""
     return app_data_dir() / "nicegui"
 
 
 def main(argv: Sequence[str] | None = None) -> None:
-    """Start the app in its own window, or in a browser tab with ``--browser``."""
+    """Start the app in a native window, or with `--browser` in a browser tab (`127.0.0.1:8080`)."""
     parser = argparse.ArgumentParser(prog="fouri-pipeline", description="The Purvis lab 4i pipeline app.")
     parser.add_argument("--browser", action="store_true", help="open in a browser tab instead of a window")
     args = parser.parse_args(argv)
@@ -37,7 +36,7 @@ def main(argv: Sequence[str] | None = None) -> None:
 
     from nicegui import app, ui
 
-    from fouri.app import pages  # noqa: F401  (registers every page's address)
+    from fouri.app import pages  # noqa: F401
     from fouri.app.state import POLL_SECONDS, find_gpu, poll_run, reopen_last, stop_run
 
     app.on_startup(reopen_last)

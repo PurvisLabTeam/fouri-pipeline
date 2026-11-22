@@ -1,7 +1,11 @@
-"""Choosing a file or a folder on this PC.
+"""Dialogs of the app: a chooser for a file or a directory on this PC, and a confirmation question.
 
-In the app's own window this opens the system's file dialog. In a browser tab a page cannot
-learn a file's path, so an in-app dialog lists this PC's folders instead.
+`pick_file` and `pick_folder` open a dialog listing the subdirectories of a directory and, for a
+file, the files with the suffix sought. The dialog opens at `start`, else at the nearest existing
+directory above `start`, else at the home directory. The dialog is the same in the native window and
+in a browser tab. Enter on a typed directory holding the file named by `pick_file`'s `name` chooses
+that file, matched regardless of case, the exact spelling first. `ask` shows a question with Cancel
+and a confirming button.
 """
 
 from __future__ import annotations
@@ -109,16 +113,17 @@ async def _pick(start: str | Path, *, suffix: str | None, name: str | None = Non
 
 
 async def pick_file(start: str | Path, *, suffix: str, name: str | None = None) -> Path | None:
-    """Return a ``suffix`` file chosen in a dialog opened at ``start``, or None if canceled."""
+    """Return a `suffix` file chosen in a dialog opened at `start`, or None when canceled."""
     return await _pick(start, suffix=suffix, name=name)
 
 
 async def pick_folder(start: str | Path) -> Path | None:
-    """Return a folder chosen in a dialog opened at ``start``, or None if canceled."""
+    """Return a directory chosen in a dialog opened at `start`, or None when canceled."""
     return await _pick(start, suffix=None)
 
 
 async def ask(question: str, yes: str) -> bool:
+    """Show `question` in a dialog, and return whether the button labeled `yes` was clicked."""
     with ui.dialog() as dialog, ui.card().classes("p-5 gap-3 max-w-lg"):
         ui.label(question).classes("text-sm")
         with ui.row().classes("w-full justify-end gap-2"):

@@ -1,6 +1,12 @@
-"""Column names as a lab member says them: a marker and a measure, "cMyc · nucleus mean".
+"""Display names of the number columns: a marker and a measure (e.g., `cMyc · nucleus mean`).
 
-The cell pages offer features by these names, and the plots use them as axis titles.
+The names are shown in the cell pages' menus and as the plots' axis titles. A "marker" is the
+signal of a channel (e.g., `cMyc`), followed by the round's name when the signal is in several
+rounds (e.g., `DNA (R0)`). `describe` names each number column as a `Feature`: a channel column by
+the channel's marker and the measure's name in `MEASURES`, a shape column or a derived feature by
+the column's name with the measure `VALUE`. `marker_menu` groups the columns by marker and measure
+for the menus, the markers in order of first appearance in `info_exp.csv`, then each `VALUE`
+column. `menu_order` lists the feature titles in menu order.
 """
 
 from __future__ import annotations
@@ -28,7 +34,7 @@ NOT_FEATURES = frozenset({"label", *POSITION_COLUMNS})
 
 @dataclass(frozen=True)
 class Feature:
-    """A number column named for the pages: a marker and a measure."""
+    """A number column of the cell table, named by a marker and a measure."""
 
     column: str
     marker: str
@@ -36,7 +42,7 @@ class Feature:
 
     @property
     def title(self) -> str:
-        """Return the axis title, ``cMyc · nucleus mean``, or the marker alone for a value."""
+        """The axis title (e.g., `cMyc · nucleus mean`). The marker alone for a `VALUE` measure."""
         if self.measure == VALUE:
             return self.marker
         return f"{self.marker} · {self.measure}"
@@ -64,14 +70,7 @@ def _markers(info: pd.DataFrame) -> dict[str, str]:
 
 
 def describe(columns: Sequence[str], info: pd.DataFrame) -> dict[str, Feature]:
-    """Name every number column from the rounds and signals in info_exp.csv.
-
-    ``info`` is info_exp.csv as ``fouri.io.read_info_file`` reads it. A channel column, a round and
-    signal's prefix followed by one of ``MEASURES``, is named by its marker and measure; a marker
-    stained in several rounds keeps its round, ``DNA (R0)``. Any other column is a shape column or a
-    derived feature, named by itself with the measure ``value``. ``label`` and the position columns
-    are left out, since they do not measure the cell.
-    """
+    """Return a `Feature` for each column except `NOT_FEATURES`, named from `info_exp.csv`."""
     markers = _markers(info)
     features = {}
     for column in columns:
@@ -99,6 +98,7 @@ def _panel(info: pd.DataFrame) -> list[str]:
 
 
 def marker_menu(features: Mapping[str, Feature], info: pd.DataFrame) -> dict[str, dict[str, str]]:
+    """Return the column of each marker and measure, keyed by marker, then by measure name."""
     columns = {(feature.marker, feature.measure): column for column, feature in features.items()}
     menu: dict[str, dict[str, str]] = {}
     for marker in _panel(info):
@@ -112,6 +112,7 @@ def marker_menu(features: Mapping[str, Feature], info: pd.DataFrame) -> dict[str
 
 
 def menu_order(features: dict[str, Feature], info: pd.DataFrame) -> dict[str, str]:
+    """Return the title of each feature, keyed by column, in the order of `marker_menu`."""
     menu = marker_menu(features, info)
     columns = [column for measures in menu.values() for column in measures.values()]
     columns += [column for column in features if column not in columns]

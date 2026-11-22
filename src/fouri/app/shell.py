@@ -1,4 +1,8 @@
-"""The frame every page is built in: the header and the list of pages on the left."""
+"""The frame shared by every page of the app: the header and the page list on the left.
+
+`page_frame` builds the frame around a page's content. `running_line` returns the header's line for
+the running step. `empty_state` shows above a cell page the wells not measured yet.
+"""
 
 from __future__ import annotations
 
@@ -46,7 +50,7 @@ def _mode_icon(dark: bool) -> str:
 
 
 def running_line(run: Run | None) -> str:
-    """Return "Step 2 of 4: Segment nuclei" for the step running; nothing when no run is going."""
+    """Return the line for the running step (e.g., `Step 2 of 4: Segment nuclei`), else empty."""
     if run is None or run.finished:
         return ""
     for position, progress in enumerate(run.progress, start=1):
@@ -57,10 +61,7 @@ def running_line(run: Run | None) -> str:
 
 @contextmanager
 def page_frame(title: str) -> Generator[None]:
-    """Build the header and the page list, and yield inside the page's content column.
-
-    ``title`` is the page's name in the list, which is shown as the current page.
-    """
+    """Build the header and page list, `title` marked current, and yield in the content column."""
     apply_theme()
     # each page opens in the mode chosen last, and a change is kept for the pages opened after it
     dark_mode = ui.dark_mode().bind_value(STATE, "dark")
@@ -98,7 +99,7 @@ def _missing_line(cells: Cells) -> str:
 
 
 def empty_state(cells: Cells) -> None:
-    """Show what is missing above a cell page: no well measured, or the wells not measured yet."""
+    """Show a card when no well is measured, else a line naming the wells not measured yet."""
     if not cells.measured:
         with ui.card().classes("p-8 items-center gap-3 max-w-xl mx-auto mt-10"):
             ui.icon("hourglass_empty").classes("text-5xl muted")

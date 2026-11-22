@@ -31,12 +31,19 @@ A `gates` rule also has:
 - `x_log10` and `y_log10`: whether each axis is drawn on a log10 scale in the app. The points are
   in the features' units on either scale. Not read when a label is applied.
 
+Either kind of rule may also have:
+
+- `cells_per_well`: the number of cells drawn from each well for the threshold's histogram or the
+  gates' scatter plot in the app (`fouri.features.stratified_rows`). Not read when a label is
+  applied. The app opens a rule without the key at `fouri.features.DEFAULT_CELLS_PER_WELL`.
+
 A list of two label rules:
 
     [{"column": "EdU state", "use": true, "rule": "threshold", "feature": "R1_EdU_nuc_mean",
-      "cutoffs": [850.0], "classes": ["EdU-", "EdU+"], "set_on_samples": [1, 2], "sds": 3.0},
+      "cutoffs": [850.0], "classes": ["EdU-", "EdU+"], "set_on_samples": [1, 2], "sds": 3.0,
+      "cells_per_well": 2000},
      {"column": "phase", "use": false, "rule": "gates", "x": "R0_DNA_total_nuc_protein",
-      "y": "R1_EdU_nuc_mean", "x_log10": false, "y_log10": true,
+      "y": "R1_EdU_nuc_mean", "x_log10": false, "y_log10": true, "cells_per_well": 2000,
       "gates": [{"class": "G1", "shape": "rectangle", "points": [[2.1e6, 120.0], [3.9e6, 600.0]]}]}]
 """
 

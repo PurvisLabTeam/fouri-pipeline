@@ -1,3 +1,13 @@
+"""Checks of the derived features' formulas for the Experiment page.
+
+`check_formulas` computes the derived features on a cell table as Build cell table does
+(`fouri.features.add_derived_features`), in order, without modifying the table. A formula may use
+the earlier derived features. A formula naming a missing column is skipped by Build cell table
+(`MISSING`). Every other error in a formula stops Build cell table (`CANT_READ`, `CANT_COMPUTE`).
+Each `FormulaCheck` holds the number of cells with a finite value, or the problem found and whether
+the problem stops Build cell table.
+"""
+
 from __future__ import annotations
 
 import re
@@ -19,6 +29,8 @@ _BACKTICK_PREFIX = "BACKTICK_QUOTED_STRING_"
 
 @dataclass(frozen=True)
 class FormulaCheck:
+    """Result for a derived feature's formula as checked by `check_formulas`."""
+
     name: str
     cells: int | None
     problem: str
@@ -51,6 +63,7 @@ def _cells_with_value(values: pd.Series) -> int:
 
 
 def check_formulas(table: pd.DataFrame, specs: Sequence[Mapping[str, str]]) -> list[FormulaCheck]:
+    """Return a `FormulaCheck` for each derived feature, computed in order on a cell table."""
     work = table.copy(deep=False)
     checks = []
     for spec in specs:

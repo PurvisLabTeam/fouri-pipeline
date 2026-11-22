@@ -1,7 +1,13 @@
-"""The plate: every well position, the imaged wells in a color each, the rest dashed.
+"""Plate of well positions drawn on the app's pages, and the Wells card for choosing wells.
 
-``plate`` knows nothing of what the colors mean, so the Experiment page can color wells by how
-far they have got and the Run page by whether they are chosen.
+`plate` draws the plate in the colors passed by each page (e.g., each well's state on the
+Experiment page, or whether each well is chosen on the Run page). A well in `colors` and not in
+`selected` is drawn paler. A click on a well position passes the well to `on_click`. `plate_grid`
+returns the plate's rows and columns. `overall_state` combines the states of the per-well steps for
+each well: `COMPLETE` when every step is `COMPLETE`, `NOT_STARTED` when every step is
+`NOT_STARTED`, and `PARTIAL` otherwise. `conditions` groups the wells by condition. A well's
+condition is the well's values in the condition columns, joined by ` · `, or `No condition` when
+the well does not have any value. `wells_card` draws the Wells card.
 """
 
 from __future__ import annotations
@@ -29,7 +35,7 @@ NOT_CHOSEN = "var(--c-line)"
 
 
 def plate_grid(wells: Iterable[str]) -> tuple[list[str], list[int]]:
-    """Return the plate's row letters and column numbers: at least A to H and 1 to 12."""
+    """Return the row letters and column numbers for `wells`, at least those of a 96-well plate."""
     wells = [normalize_well(well) for well in wells]
     last_row = max((ascii_uppercase.index(well[0]) + 1 for well in wells), default=0)
     last_column = max((int(well[1:]) for well in wells), default=0)
@@ -47,11 +53,7 @@ def _overall(states: list[State]) -> State:
 
 
 def overall_state(exp: Experiment) -> dict[str, State]:
-    """Return each well's state across the four per-well steps, in plate order.
-
-    A well is complete when every step is complete for it, not started when no step has started,
-    and partial otherwise, a blocked step included.
-    """
+    """Return the state of each well over `PER_WELL_STEPS`, sorted by plate row, then by column."""
     per_step = [step_status(exp, step) for step in PER_WELL_STEPS]
     wells = sorted(per_step[0], key=plate_sort_key)
     return {well: _overall([status[well].state for status in per_step]) for well in wells}
@@ -70,11 +72,7 @@ def plate(
     outlined: Collection[str] = (),
     selected: Collection[str] | None = None,
 ) -> None:
-    """Draw the plate: imaged wells in their colors, the rest dashed; a click passes the well.
-
-    ``hover`` gives the text shown when the pointer rests on an imaged well. ``on_click`` gets the
-    name of any well clicked, imaged or not.
-    """
+    """Draw the plate: wells in `colors` filled, wells in `outlined` outlined, the rest dashed."""
     fills = {normalize_well(well): color for well, color in colors.items()}
     edged = {normalize_well(well) for well in outlined} - fills.keys()
     chosen = None if selected is None else {normalize_well(well) for well in selected}
@@ -111,10 +109,7 @@ def _text(value: Any) -> str:
 
 
 def conditions(exp: Experiment) -> dict[str, list[str]]:
-    """Return each condition's wells, in plate order; a condition is its condition columns' values.
-
-    Columns no well has a value in are left out of the names.
-    """
+    """Return each condition's wells, sorted by plate row, then by column."""
     wells = sorted({normalize_well(well) for well in exp.well_list}, key=plate_sort_key)
     metadata = {normalize_well(well): values for well, values in exp.well_metadata.items()}
     columns = [
@@ -129,6 +124,7 @@ def conditions(exp: Experiment) -> dict[str, list[str]]:
 
 
 def wells_card(exp: Experiment, chosen: dict[str, bool]) -> None:
+    """Draw the Wells card, setting `chosen` from well clicks, All, None, and Condition only."""
     groups = conditions(exp)
     hover = {well: f"{well}: {name}" for name, wells in groups.items() for well in wells}
     with ui.card().classes("w-full p-4 gap-2"):

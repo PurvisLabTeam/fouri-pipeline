@@ -1,3 +1,11 @@
+"""The napari editors opened from the Review in napari page, each in a subprocess.
+
+`EDITORS` holds the title and description of each editor. `editor_command` builds the command line
+that opens an editor on a well. `run_editor` runs the command and returns the exit code and the last
+line printed. The printed output of each editor is written to a new file `editor-<random>.log` in
+`fouri-app/editors/` under the system's temporary directory.
+"""
+
 from __future__ import annotations
 
 import asyncio
@@ -25,6 +33,7 @@ TAIL_BYTES = 65536
 
 
 def editor_command(editor: str, config: str | Path, well: str) -> list[str]:
+    """Return the command line that opens `editor` on `well` through `python -m fouri.viewers`."""
     return [sys.executable, "-m", "fouri.viewers", editor, "--config", str(config), "--well", well]
 
 
@@ -63,6 +72,7 @@ def _last_line(output: Path) -> str:
 
 
 async def run_editor(command: Sequence[str]) -> tuple[int, str]:
+    """Run `command` in a subprocess, and return the exit code and the last line printed."""
     output = _output_file()
     process = _start(command, output)
     while (code := process.poll()) is None:

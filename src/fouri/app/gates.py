@@ -1,3 +1,16 @@
+"""Gate geometry for the Labels page: drawn and saved points, splits, and areas.
+
+A gate's drawn points are in the plot's coordinates, log10 of the feature's value on a log10 axis.
+The saved points are in the features' units, in the format given in the module `Notes` of
+`fouri.labels`. A value is "drawable" when the value is finite and, on a log10 axis, above 0.
+`drawn_points` reads the points of a shape drawn on the plot. `to_saved` and `to_drawn` convert
+between drawn and saved points. On a log10 axis, `to_saved` adds points along each edge of a
+freehand outline, at most `FILL_SHARE` times the axis span apart. `split_gates` builds the
+rectangle gates of a split in `SPLITS`. `area` computes the area of a gate. `plotted` returns a
+column's values in the plot's coordinates, NaN for every cell when the table does not have the
+column.
+"""
+
 from __future__ import annotations
 
 import math
@@ -43,6 +56,7 @@ _NUMBER = re.compile(r"[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?")
 
 
 def drawn_points(shape: Mapping[str, Any]) -> list[list[float]]:
+    """Return the points of a drawn shape: a rectangle's two corners or a path's vertices."""
     if shape.get("type") == "rect":
         return [[float(shape["x0"]), float(shape["y0"])], [float(shape["x1"]), float(shape["y1"])]]
     numbers = [float(number) for number in _NUMBER.findall(str(shape.get("path", "")))]
@@ -91,6 +105,7 @@ def to_saved(
     log_y: bool,
     spans: tuple[float, float],
 ) -> list[list[float]]:
+    """Convert a gate's drawn points to saved points, `10 ** value` on a log10 axis."""
     drawn = [[float(point[0]), float(point[1])] for point in points]
     if shape == FREEHAND and (log_x or log_y) and len(drawn) > 1:
         drawn = _filled(drawn, (log_x, log_y), spans)
@@ -98,6 +113,7 @@ def to_saved(
 
 
 def to_drawn(points: Sequence[Sequence[float]], log_x: bool, log_y: bool) -> list[list[float]]:
+    """Convert a gate's saved points to drawn points, log10 on a log10 axis, NaN at or below 0."""
     return [
         [_log(float(point[0])) if log_x else float(point[0]), _log(float(point[1])) if log_y else float(point[1])]
         for point in points
@@ -110,6 +126,7 @@ def split_gates(
     x_edges: tuple[float, float],
     y_edges: tuple[float, float],
 ) -> list[dict[str, Any]]:
+    """Return the rectangle gates of a split in `SPLITS`, cut at `cuts` and bounded by the edges."""
     edges = {"x0": x_edges[0], "x1": x_edges[1], "gx": cuts[0], "y0": y_edges[0], "y1": y_edges[1], "gy": cuts[1]}
     return [
         {
@@ -122,6 +139,7 @@ def split_gates(
 
 
 def area(points: Sequence[Sequence[float]], shape: str) -> float:
+    """Return the area enclosed by a gate's points, 0 for an outline of fewer than 3 points."""
     if shape == RECTANGLE and len(points) == 2:
         (x0, y0), (x1, y1) = points
         return abs((x1 - x0) * (y1 - y0))
@@ -140,6 +158,7 @@ def _numbers(table: pd.DataFrame, column: str) -> npt.NDArray[np.float64]:
 
 
 def plotted(table: pd.DataFrame, column: str, log: bool) -> npt.NDArray[np.float64]:
+    """Return a column's values as plotted, log10 when `log`, NaN for a value not drawable."""
     values = _numbers(table, column)
     if not log:
         return values

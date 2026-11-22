@@ -1,4 +1,14 @@
-"""@TODO."""
+"""The `fouri-shortcuts` command: the app's shortcuts in the system menu and on the Desktop.
+
+`main` writes the 4i Pipeline shortcuts to the launcher of the clone the command runs from, with the
+clone as working directory, replacing existing shortcuts. On Windows, the shortcuts are `.lnk` files
+in the Start menu's Programs directory and on the Desktop. On Linux, the shortcuts are desktop
+entries in `$XDG_DATA_HOME/applications` (default `~/.local/share/applications`) and in the
+directory given by `xdg-user-dir DESKTOP` (default `~/Desktop`), the Desktop entry made executable
+and marked trusted with `gio`. On macOS, the shortcuts are an app bundle in `~/Applications` and a
+symbolic link to the bundle on the Desktop. The menu directory is created when missing. A missing
+Desktop directory on Linux leaves the menu entry as the only shortcut.
+"""
 
 from __future__ import annotations
 
@@ -31,7 +41,7 @@ ICON_FILE: Final[Path] = Path("fouri-pipeline")
 
 
 def shortcut_targets() -> list[Path]:
-    """@TODO."""
+    """Return this platform's menu and Desktop shortcut paths, menu first. Empty if unsupported."""
     match sys.platform:
         case "win32":
             import win32com.client  # pyright: ignore[reportMissingModuleSource]
@@ -73,12 +83,13 @@ def shortcut_targets() -> list[Path]:
 
 
 def launcher_path(clone: Path) -> Path:
-    """@TODO."""
+    """Return the path to the `fouri-pipeline` launcher in the `.venv` directory of `clone`."""
     path = clone / VENV
     return path / LAUNCHER_WINDOWS if sys.platform == "win32" else path / LAUNCHER_UNIX
 
 
 def icon_file() -> Path:
+    """Return this platform's app icon file: `.ico` on Windows, `.icns` on macOS, else `.png`."""
     match sys.platform:
         case "win32":
             return (ICON_DIR / ICON_FILE).with_suffix(".ico")
@@ -89,7 +100,7 @@ def icon_file() -> Path:
 
 
 def write_lnk(target: Path, launcher: Path, working: Path, icon: Path) -> None:
-    """@TODO."""
+    """Write a `.lnk` shortcut at `target` to start `launcher` in `working`, with icon `icon`."""
     import win32com.client  # pyright: ignore[reportMissingModuleSource]
 
     shell = win32com.client.Dispatch("WScript.shell")
@@ -101,7 +112,7 @@ def write_lnk(target: Path, launcher: Path, working: Path, icon: Path) -> None:
 
 
 def write_desktop_entry(target: Path, launcher: Path, working: Path, icon: Path) -> None:
-    """@TODO."""
+    """Write a desktop entry at `target` to start `launcher` in `working`, with icon `icon`."""
     entry = [
         "[Desktop Entry]",
         "Type=Application",
@@ -116,6 +127,7 @@ def write_desktop_entry(target: Path, launcher: Path, working: Path, icon: Path)
 
 
 def write_app_bundle(bundle: Path, launcher: Path, working: Path, icon: Path) -> None:
+    """Replace `bundle` with an app bundle to start `launcher` in `working`, with icon `icon`."""
     if bundle.exists():
         shutil.rmtree(bundle)
     contents = bundle / "Contents"
@@ -145,6 +157,7 @@ def write_app_bundle(bundle: Path, launcher: Path, working: Path, icon: Path) ->
 
 
 def make_shortcuts(launcher: Path, working: Path) -> list[Path]:
+    """Write this platform's shortcuts to start `launcher` in `working`, and return the paths."""
     shortcuts = shortcut_targets()
     if not shortcuts:
         return shortcuts
@@ -180,6 +193,7 @@ def make_shortcuts(launcher: Path, working: Path) -> list[Path]:
 
 
 def main(argv: Sequence[str] | None = None) -> int:
+    """Make the shortcuts to this clone's launcher; return 0, or 1 when no shortcut is written."""
     parser = argparse.ArgumentParser(
         prog="fouri-shortcuts", description="Make the 4i pipeline desktop and menu shortcuts."
     )
@@ -199,7 +213,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         report.say(f"Created 4i Pipeline shortcuts: {', '.join(map(str, created))}")
     else:
         report.say(
-            f"Made the 4i Pipeline menu shortcut: {created[0]}. No desktop shortcut was created because "
+            f"Created the 4i Pipeline menu shortcut: {created[0]}. No desktop shortcut was created because "
             "the Desktop directory could not be found."
         )
 

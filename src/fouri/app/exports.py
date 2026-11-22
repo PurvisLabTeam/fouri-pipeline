@@ -1,3 +1,11 @@
+"""Name checks, cell counts, and export files for the Export page.
+
+`name_problem` checks an export name. `has_corrected` checks for ComBat-corrected z-scores.
+`export_counts` counts the cells of an export before the export file is written (`fouri.export`).
+`table_filters` returns the filters of the last completed Build cell table run. `list_exports` lists
+the export files. `export_settings` returns the settings recorded for an export file.
+"""
+
 from __future__ import annotations
 
 import datetime as dt
@@ -31,6 +39,8 @@ NO_COMBAT = "There is no batch-corrected copy yet. Run Batch effects first or ex
 
 @dataclass(frozen=True)
 class ExportFile:
+    """An export file found in the `exports` directory."""
+
     path: Path
     file_format: str
     cells: int | None
@@ -40,6 +50,8 @@ class ExportFile:
 
 @dataclass(frozen=True)
 class Counts:
+    """Cell counts computed for an export before the export file is written."""
+
     cells: int
     filtered: int
     uncorrected: int
@@ -47,6 +59,7 @@ class Counts:
 
 
 def name_problem(name: str) -> str | None:
+    """Return the message refusing an export name, or None when the name is valid."""
     if not name.strip():
         return BLANK_NAME
     if any(character in REFUSED_NAME_CHARACTERS for character in name):
@@ -57,6 +70,7 @@ def name_problem(name: str) -> str | None:
 
 
 def has_corrected(exp: Experiment) -> bool:
+    """Return whether the `standard_adata.h5ad` file has the layer `fouri.io.COMBAT_LAYER`."""
     with h5py.File(adata_path(exp), "r") as file:
         layers = file.get("layers")
         return isinstance(layers, h5py.Group) and COMBAT_LAYER in layers
@@ -91,6 +105,7 @@ def _uncorrected(exp: Experiment) -> pd.Series:
 
 
 def export_counts(exp: Experiment, *, corrected: bool, embeddings: Sequence[str]) -> Counts:
+    """Count an export's cells, raising `ValueError` for a stale subsample or no ComBat layer."""
     included = _included(exp)
     subsampled: int | None = None
     if embeddings:
@@ -112,6 +127,7 @@ def export_counts(exp: Experiment, *, corrected: bool, embeddings: Sequence[str]
 
 
 def table_filters(exp: Experiment) -> list[str] | None:
+    """Return the filters of the last completed Build cell table run, or None when not recorded."""
     done = done_settings(exp, Step.TABLE)
     if not done:
         return None
@@ -131,6 +147,7 @@ def _cells(path: Path, file_format: str) -> int | None:
 
 
 def list_exports(exp: Experiment) -> list[ExportFile]:
+    """List the export files in the `exports` directory, newest first."""
     folder = Path(exp.exports)
     if not folder.is_dir():
         return []
@@ -154,6 +171,7 @@ def list_exports(exp: Experiment) -> list[ExportFile]:
 
 
 def export_settings(exp: Experiment, export: ExportFile) -> dict[str, Any] | None:
+    """Return the settings of the last completed Export run for the file, or None when absent."""
     matching = [
         settings
         for settings in done_settings(exp, Step.EXPORT)

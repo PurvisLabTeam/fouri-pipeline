@@ -1,3 +1,11 @@
+"""Runs and step settings read from the run record, and the app's date and time format.
+
+`read_runs` groups the lines of the run record (`fouri.run`) into runs for the History page.
+`done_settings` returns the settings of each run of a step with the outcome `done`. `clock_text`
+formats a date and time. `read_runs` and `done_settings` pass over a line that is not in the layout
+given in `fouri.run`, or that names a well that is not valid.
+"""
+
 from __future__ import annotations
 
 import datetime as dt
@@ -19,6 +27,8 @@ CPU_NOTE = "segmentation on the CPU"
 
 @dataclass(frozen=True)
 class RunRow:
+    """A run read from the run record, as listed on the History page."""
+
     run: str | None
     started: str
     steps: list[str]
@@ -211,10 +221,12 @@ def _notes(steps: list[_StepLines]) -> list[str]:
 
 
 def clock_text(moment: dt.datetime) -> str:
+    """Return a date and time as text with a 12-hour clock (e.g., `2026-11-18 3:05 PM`)."""
     return f"{moment:%Y-%m-%d} {moment.hour % 12 or 12}:{moment.minute:02d} {'AM' if moment.hour < 12 else 'PM'}"
 
 
 def done_settings(exp: Experiment, step: Step) -> list[dict[str, Any]]:
+    """Return the settings of each run of a step with the outcome `done`, in run record order."""
     return [
         dict(line["settings"])
         for line in _read_lines(exp)
@@ -226,6 +238,7 @@ def done_settings(exp: Experiment, step: Step) -> list[dict[str, Any]]:
 
 
 def read_runs(exp: Experiment, *, running: str | None = None) -> list[RunRow]:
+    """Read the runs of the run record, newest first, `running` being the id of the run going."""
     rows = [
         RunRow(
             run=run,
