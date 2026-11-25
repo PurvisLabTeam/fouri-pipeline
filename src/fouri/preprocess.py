@@ -347,7 +347,7 @@ def preprocess(
     if not worklist:
         if refused:
             check_results(refused, unit="well")  # raises StepFailed naming them
-        say("Every well is already converted, nothing to convert. To overwrite them from scratch, use overwrite=True")
+        say("Every well is already converted. Run Convert images with Overwrite on to convert the wells again.")
         return
 
     say_skipped(done="converted", skipped=skipped)

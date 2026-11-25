@@ -127,7 +127,7 @@ def measure_wells(
     if not worklist:
         if refused:
             check_results(refused, unit="well")
-        say("Every well already has cell data, nothing to measure. To overwrite it from scratch, use overwrite=True")
+        say("Every well already has cell data. Run Measure cells with Overwrite on to measure the wells again.")
         return []
 
     refused_wells = {failure.item for failure in refused}

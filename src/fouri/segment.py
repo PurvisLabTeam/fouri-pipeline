@@ -135,7 +135,10 @@ def segment_wells(
     if not worklist:
         if refused:
             check_results(refused, unit="well")
-        say("Every round already has labels, nothing to segment. To overwrite them from scratch, use overwrite=True")
+        say(
+            "Every round already has labels. Run Segment nuclei with Overwrite on to segment the rounds again; "
+            "hand-edited rounds are kept."
+        )
         return
 
     if skipped:
