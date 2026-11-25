@@ -118,7 +118,7 @@ def saved_labels(exp: Experiment) -> list[dict[str, Any]]:
     The format of a label rule is given in the module's `Notes`. The label rules are neither copied
     nor checked. `label_cells` checks a rule when applying the rule.
     """
-    labels = exp.config.get("app", {}).get("labels")
+    labels: list[dict[str, Any]] | None = exp.config.get("app", {}).get("labels")
     if labels is None:
         return []
     names = [str(label.get("column")) for label in labels]

@@ -643,7 +643,7 @@ class ArtifactViewer(BaseViewer):
                 f"No count: {well} has no segmentation for the anchor round {anchor}. Run Segment nuclei on {well}.",
             )
 
-        cleaned = clear_border(imread(anchor_path))
+        cleaned = clear_border(imread(anchor_path))  # type: ignore[no-untyped-call]
         rings = make_rings(cleaned, RING_WIDTH, RING_GAP)
         cells = np.where(cleaned > 0, cleaned, rings)
         moved: dict[str, npt.NDArray[Any]] = {}
@@ -906,7 +906,8 @@ def _covered(cells: npt.NDArray[Any], masks: Iterable[npt.NDArray[np.bool_]]) ->
 def _outline(mask: npt.NDArray[np.bool_]) -> npt.NDArray[np.uint8]:
     filled = mask.view(np.uint8)
     inner = cv2.erode(filled, np.ones((3, 3), dtype=np.uint8), iterations=OUTLINE_WIDTH)
-    return filled & ~inner.astype(bool)
+    outline: npt.NDArray[np.uint8] = filled & ~inner.astype(bool)
+    return outline
 
 
 def _artifact_list(numbers: list[int]) -> str:

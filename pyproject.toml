@@ -98,6 +98,7 @@ python_version = "3.12"
 files = ["src/fouri"]
 # Find fouri as source, so a file outside it (tests/) that imports fouri is checked against it.
 mypy_path = "src"
+strict = true
 
 [[tool.mypy.overrides]]
 # These ship no type information and have no stub package.

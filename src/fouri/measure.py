@@ -262,10 +262,10 @@ def measure_well(
     unique_labels = np.unique(labels)
     starting_cells = len(unique_labels[unique_labels != 0])
 
-    cleaned = clear_border(labels)
+    cleaned = clear_border(labels)  # type: ignore[no-untyped-call]
     rings = make_rings(cleaned, ring_width, ring_gap)
     table = pd.DataFrame(
-        regionprops_table(
+        regionprops_table(  # type: ignore[no-untyped-call]
             cleaned,
             properties=(
                 "label",
@@ -280,7 +280,7 @@ def measure_well(
     )
     table = table.rename(columns={"area": "nuc_area"})
 
-    rings_table = pd.DataFrame(regionprops_table(rings, properties=("label", "area")))
+    rings_table = pd.DataFrame(regionprops_table(rings, properties=("label", "area")))  # type: ignore[no-untyped-call]
     rings_table = rings_table.rename(columns={"area": "ring_area"})
 
     covered = np.full(labels.shape, True)
@@ -375,6 +375,6 @@ def measure_well(
 
 
 def _mean_per_cell(labels: npt.NDArray[Any], images: npt.NDArray[Any], columns: list[str]) -> pd.DataFrame:
-    table = pd.DataFrame(regionprops_table(labels, images, properties=("label", "intensity_mean")))
+    table = pd.DataFrame(regionprops_table(labels, images, properties=("label", "intensity_mean")))  # type: ignore[no-untyped-call]
     names = {f"intensity_mean-{i}": column for i, column in enumerate(columns)}
     return table.rename(columns=names)

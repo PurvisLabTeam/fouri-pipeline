@@ -269,7 +269,7 @@ class AlignmentViewer(BaseViewer):
 
 
 def _cell_centers(labels: npt.NDArray[Any]) -> npt.NDArray[np.float64]:
-    centroids = regionprops_table(labels, properties=("label", "centroid"))
+    centroids = regionprops_table(labels, properties=("label", "centroid"))  # type: ignore[no-untyped-call]
     centers = np.full((labels.max() + 1, 2), np.nan)
     centers[centroids["label"]] = np.stack([centroids["centroid-0"], centroids["centroid-1"]], axis=1)
 

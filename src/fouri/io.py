@@ -223,7 +223,7 @@ def nd2_metadata(path: str | Path) -> ND2Metadata:
     )
 
 
-def read_nd2(path: str | Path) -> npt.NDArray:
+def read_nd2(path: str | Path) -> npt.NDArray[Any]:
     """Read all channels of an ND2 file into memory and close it.
 
     Parameters
@@ -233,7 +233,7 @@ def read_nd2(path: str | Path) -> npt.NDArray:
 
     Returns
     -------
-    npt.NDArray
+    npt.NDArray[Any]
         The image found in the file, shaped (channels, height, width).
 
     Raises
