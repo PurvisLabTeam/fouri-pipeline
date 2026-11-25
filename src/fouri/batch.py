@@ -240,7 +240,7 @@ def condition_labels(obs: pd.DataFrame, keep: Sequence[str]) -> pd.Series:
         )
     selected = obs[keep].astype("string")
     selected = selected.apply(lambda column: column.mask(_blank(column)))
-    return selected.iloc[:, 0].str.cat(selected.iloc[:, 1:], sep=CONDITION_JOIN)
+    return cast(pd.Series, selected.iloc[:, 0].str.cat(selected.iloc[:, 1:], sep=CONDITION_JOIN))
 
 
 def _blank(values: pd.Series) -> pd.Series:

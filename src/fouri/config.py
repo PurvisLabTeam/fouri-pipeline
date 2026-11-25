@@ -11,7 +11,7 @@ import platform
 import shutil
 from collections.abc import Iterable
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 from .metadata import normalize_well, plate_sort_key, to_sample_id
 from .report import say
@@ -80,12 +80,12 @@ class Experiment:
     @property
     def key(self) -> str:
         """The experiment key, `experiment_key` in the config. Empty if not set."""
-        return self.config.get("experiment_key", "")
+        return cast(str, self.config.get("experiment_key", ""))
 
     @property
     def name(self) -> str:
         """The experiment name, `experiment_name` in the config. Empty if not set."""
-        return self.config.get("experiment_name", "")
+        return cast(str, self.config.get("experiment_name", ""))
 
     # -- wells and metadata ---------------------------------------------------
     @property

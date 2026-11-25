@@ -410,8 +410,8 @@ def suggest_cutoffs(values: npt.NDArray[np.float64], sds: float = DEFAULT_SDS) -
     values = middle_values(values, sds)
 
     cutoffs = {}
-    cutoffs[Threshold.OTSU] = [float(threshold_otsu(values, nbins=_OTSU_BINS))]
-    cutoffs[Threshold.OTSU_2CUT] = [float(val) for val in threshold_multiotsu(values, classes=3, nbins=_OTSU_BINS)]
+    cutoffs[Threshold.OTSU] = [float(threshold_otsu(values, nbins=_OTSU_BINS))]  # type: ignore[no-untyped-call]
+    cutoffs[Threshold.OTSU_2CUT] = [float(val) for val in threshold_multiotsu(values, classes=3, nbins=_OTSU_BINS)]  # type: ignore[no-untyped-call]
 
     positions, heights = _smoothed_curve(values)
     peak_positions, _ = find_peaks(heights)

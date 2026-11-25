@@ -193,7 +193,7 @@ def draw_subsample(exp: Experiment, cells_per_sample: int = 2000, seed: int = 42
         "cells_per_sample": cells_per_sample,
         "seed": seed,
     }
-    return subsampled
+    return typing.cast(ad.AnnData, subsampled)
 
 
 def check_ranking(

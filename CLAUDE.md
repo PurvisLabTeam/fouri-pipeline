@@ -83,8 +83,9 @@ needs a CUDA GPU. The napari tests (`tests/test_viewers.py`) open a hidden napar
 platform. Their fixture replaces napari's OpenGL queries (`get_max_texture_sizes`, `get_gl_extensions`) with fixed
 values; the tests need no OpenGL context and no display. Under PyQt6 an exception escaping a Qt
 callback aborts the test process, so such a test calls the editor's handler directly. ruff and mypy are configured in `pyproject.toml`: ruff uses foursight's rule
-families, with docstrings optional but checked when present; mypy checks `src/fouri` (not strict) and skips
-pystackreg, cellpose and napari, which ship no type information. `fouri` is installed editable, so changes under
+families, with docstrings optional but checked when present; mypy checks `src/fouri` in strict mode, a call into a
+library function without type information carrying `# type: ignore[no-untyped-call]`, and skips the libraries named
+in the override in `pyproject.toml`, which ship no type information. `fouri` is installed editable, so changes under
 `src/fouri/` apply at the next step run, each step running as its own program, and at the next start of the app.
 
 Segment nuclei needs a CUDA GPU: it raises if Cellpose can't use one, unless its `allow_cpu` setting is `True`.
