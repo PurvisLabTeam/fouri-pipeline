@@ -1,4 +1,7 @@
-"""The app's pages, one module each; importing this package registers every page's address."""
+"""The app's pages, one module per page.
+
+Importing the package registers each page's address (e.g., `/status`) with NiceGUI's `ui.page`.
+"""
 
 from fouri.app.pages import (
     batch,

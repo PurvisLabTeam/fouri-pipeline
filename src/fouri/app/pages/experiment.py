@@ -1,4 +1,14 @@
-"""The Experiment page: the experiment's paths and anchor round, its plate, and its rounds."""
+"""The Experiment page: the experiment's paths, plate, rounds, details, wells, and derived features.
+
+The Experiment card opens an `experiment.json` file or creates one with New experiment
+(`fouri.app.wells.new_config`). The Experiment card, the Experiment details card, the Wells and
+metadata card, and the Derived features card each have a Save that writes only the card's keys of
+`experiment.json`. The plate shows the state of each well over the per-well steps
+(`fouri.app.plate.overall_state`). The Wells and metadata card lists the errors and warnings found
+by `fouri.metadata.check_metadata`. The card's Save is refused while an error remains. The Derived
+features card shows the number of measured cells with a finite value for each formula
+(`fouri.app.derived.check_formulas`).
+"""
 
 from __future__ import annotations
 
@@ -50,7 +60,7 @@ LEGEND = [
     ("not imaged", DASHED),
 ]
 CAN_NOT_OPEN = (OSError, ValueError, AttributeError, TypeError)  # what loading a file that isn't an experiment raises
-TYPE_IN_FULL = "Type the full path to experiment.json or its folder."
+TYPE_IN_FULL = "Type the full path to experiment.json or its directory."
 
 DERIVED_INTRO = (
     "Features calculated from the measured ones, such as a ratio. Formulas use column names and "
@@ -71,8 +81,8 @@ SAVED_DERIVED = "Saved {count} to experiment.json."
 GROUP_NAMES = frozenset({WELL, CONDITION, PLATE_ROW, PLATE_COLUMN})
 LINE = "text-xs ml-1"
 
-NEED_RESULTS = "Choose the results folder."
-RESULTS_IN_FULL = r"Give the results folder in full, for example Z:\Experiments\2026-11-11."
+NEED_RESULTS = "Choose the results directory."
+RESULTS_IN_FULL = r"Give the results directory in full, for example Z:\Experiments\2026-11-11."
 CREATED = "Created experiment.json with {wells}. Fill in their conditions below."
 CREATED_FOLDER = "Created {folder} and experiment.json in it with {wells}. Fill in their conditions below."
 
@@ -90,21 +100,21 @@ NO_ID_COLOR = "#A8A3BC"
 ROW_KEY = "_row"
 INCLUDE = "include"
 SELECT = "select"
-MODES = {INCLUDE: "Include or leave out wells", SELECT: "Select wells to fill in"}
-NO_FILES = "{well} has no ND2 files, so it cannot be added."
-NO_ND2_FOUND = "No ND2 files found in {folder}, so wells can be removed but not added."
+MODES = {INCLUDE: "Include or exclude wells", SELECT: "Select wells to fill in"}
+NO_FILES = "{well} has no ND2 files and cannot be added."
+NO_ND2_FOUND = "No ND2 files found in {folder}. Wells can be removed but not added."
 NAME_IT = "Name the column."
 THERE_ALREADY = 'There is already a column "{name}".'
 PAGE_NAME = '"{name}" is a name the cell pages use.'
 MEASURED_COLUMN = 'The cells already have a column "{name}".'
 CELL_PAGE_NAMES = frozenset({"label", "included", "treatment time", CONDITION, PLATE_ROW, PLATE_COLUMN})
-WHOLE_ID = "A sample ID is a whole number above 0."
-IMPORT_ID = "Can't import: a sample ID is a whole number above 0, and {wells} {verb} others."
+WHOLE_ID = "A sample ID is a positive integer."
+IMPORT_ID = "Can't import: a sample ID is a positive integer, and {wells} {verb} others."
 FIX_PROBLEMS = "Fix the problems in red, then save."
 SAVED_WELLS = "Saved {wells} to experiment.json."
 IDS_CHANGED = "Sample IDs changed: {wells}, whose condition differs from the other wells with their ID."
 METADATA_CSV = "well_metadata.csv"
-REPLACE_CSV = "Replace well_metadata.csv in the results folder?"
+REPLACE_CSV = "Replace well_metadata.csv in the results directory?"
 WROTE_CSV = "Wrote {path}. Fill it in, for example in Excel, then Import CSV."
 IMPORTED = "Imported {wells} from {file}."
 
@@ -564,12 +574,12 @@ async def _new_experiment() -> None:
     with ui.dialog() as dialog, ui.card().classes("w-[560px] p-5 gap-3"):
         ui.label("New experiment").classes(SECTION_TITLE)
         results_box, browse = _path_row(
-            "Results folder (experiment.json goes here)", "", "Output folder for every step"
+            "Results directory (holds experiment.json)", "", "Output directory for every step"
         )
         browse.on_click(lambda: _browse_folder(results_box))
-        data_box, browse = _path_row("ND2 folder", "", "Left empty: the data folder in the results folder")
+        data_box, browse = _path_row("ND2 directory", "", "Left empty: the data directory in the results directory")
         browse.on_click(lambda: _browse_folder(data_box, results_box.value))
-        info_box, browse = _path_row("info_exp.csv", "", "Left empty: info_exp.csv in the results folder")
+        info_box, browse = _path_row("info_exp.csv", "", "Left empty: info_exp.csv in the results directory")
         browse.on_click(lambda: _browse_csv(info_box, results_box.value))
         problem = ui.label().classes("text-sm text-negative")
         problem.set_visibility(False)
@@ -1070,14 +1080,14 @@ def _content(derived: _Derived, details: _Details, wells: _Wells) -> None:
                 return
 
             data_box, browse = _path_row(
-                "Raw images (ND2 folder)", str(exp.data_dir), "One folder per round, as saved by the microscope"
+                "Raw images (ND2 directory)", str(exp.data_dir), "One directory per round, as saved by the microscope"
             )
             browse.on_click(lambda: _browse_folder(data_box))
             info_box, browse = _path_row(
                 "Round list (info_exp.csv)", str(exp.info_file), "The antibody in each channel of each round"
             )
             browse.on_click(lambda: _browse_csv(info_box))
-            results_box, browse = _path_row("Results folder", str(exp.base_dir), "Output folder for every step")
+            results_box, browse = _path_row("Results directory", str(exp.base_dir), "Output directory for every step")
             browse.on_click(lambda: _browse_folder(results_box))
 
             rounds, problem = _read_rounds(exp)
@@ -1129,5 +1139,6 @@ def _content(derived: _Derived, details: _Details, wells: _Wells) -> None:
 
 @ui.page("/")
 def experiment_page() -> None:
+    """Build the Experiment page, or only the Experiment card with no experiment open."""
     with page_frame("Experiment"):
         _content(_Derived(), _Details(), _Wells())

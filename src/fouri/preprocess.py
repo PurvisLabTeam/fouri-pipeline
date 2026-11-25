@@ -455,9 +455,11 @@ def _round_rows(exp: Experiment, well: str, round_index: int, round_info: pd.Ser
     round_name = str(round_info["round_name"])
     subdirs = sorted(d for d in Path(exp.data_dir).iterdir() if f"Round_{round_name}_" in d.name and d.is_dir())
     if subdirs == []:
-        raise FileNotFoundError(f"No folder for round {round_name}")
+        raise FileNotFoundError(f"No directory for round {round_name}")
     if len(subdirs) > 1:
-        raise ValueError(f"Multiple round folders found matching {round_name}: {', '.join(s.name for s in subdirs)}")
+        raise ValueError(
+            f"Multiple round directories found matching {round_name}: {', '.join(s.name for s in subdirs)}"
+        )
     subdir = subdirs[0]
     fpaths = sorted(f for f in subdir.iterdir() if f"Well{well}_" in f.name and f.name.endswith(".nd2"))
     if fpaths == []:

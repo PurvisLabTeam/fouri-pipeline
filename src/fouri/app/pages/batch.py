@@ -1,4 +1,13 @@
-"""The Batch effects page."""
+"""The Batch effects page: the batch set-up, the batch effect metrics, and the saved correction.
+
+The page computes the batch effect metrics of the current cells for the chosen Batch and Biology to
+keep (`fouri.app.batches.live_numbers`) and saves the set-up under `app.batch_effects`. Warnings
+name the wells left out for a blank value, a batch classifier score near chance, conditions spread
+unevenly over batches, and groups of batches corrected separately. The After card and the figures of
+the saved correction (`fouri.batch.correct_batches`) are shown only when the saved correction
+matches the page's set-up (`fouri.app.batches.matches`). The page's choices are kept between pages
+(`fouri.app.state.kept_choices`).
+"""
 
 from __future__ import annotations
 
@@ -48,35 +57,38 @@ UNREADABLE = "The saved set-up can't be read. Save it again."
 NOT_SAVED = "The set-up was not saved: {error}"
 CONDITIONS_TITLE = "Conditions and their batches"
 LEFT_OUT = "(one {batch} only; left out)"
-BLANK_WELLS = (
-    "The following wells have been excluded from batch correction because they have no value in {column}: {wells}."
-)
-WORKING = "Working out the numbers…"
-FAILED = "The numbers could not be worked out: {error}"
+BLANK_WELLS = "Wells excluded from batch correction for a blank value in {column}: {wells}."
+WORKING = "Computing the metrics…"
+FAILED = "The metrics could not be computed: {error}"
 NEAR = (
-    "Batches told apart in {score:.0%} of cells, against {chance:.0%} by chance: there is no batch effect to correct, "
-    "and correcting is not recommended."
+    "Batch classifier balanced accuracy {score:.0%}, against {chance:.0%} by chance: no batch effect to correct. "
+    "Correction is not recommended."
 )
 UNEVEN = (
     "{condition} is {low:.0%} of {batch} {lower}'s cells but {high:.0%} of {batch} {higher}'s. ComBat may make "
     "conditions spread this unevenly appear further apart than they are."
 )
-GROUPS = "Corrected apart, sharing no condition: {groups}. The differences between these groups stay as they are."
+GROUPS = (
+    "Corrected separately, sharing no condition: {groups}. The differences between these groups are not corrected."
+)
 BEFORE_TITLE = "Before correction"
 AFTER_TITLE = "After correction"
 AFTER_LOG_TITLE = "After correction, on log intensities"
 CELLS_USED = "Cells used: {used:,} of {cells:,}, in {conditions}"
 BATCH_MEDIAN = "Median variance explained by batch: {value:.2%}"
 FEATURES_OVER = "Features over {over:.0%} variance explained by batch: {count} of {total}"
-TOLD_APART = "Batches told apart: {score:.0%} of cells (chance {chance:.0%})"
-NOT_SCORED = "Batches told apart: not scored, too few cells in a batch"
+TOLD_APART = "Batch classifier balanced accuracy: {score:.0%} (chance {chance:.0%})"
+NOT_SCORED = "Batch classifier balanced accuracy: not scored, too few cells in a batch"
 CONDITION_MEDIAN = "Median variance explained by condition: {value:.2%}"
 NO_CONDITION_MEDIAN = "Median variance explained by condition: needs two or more conditions in two or more batches"
-REFERENCE_SCORE = "ComBat on shuffled batches: {score:.0%} of cells"
+REFERENCE_SCORE = "ComBat on shuffled batches: {score:.0%}"
 REFERENCE_NOT_SCORED = "ComBat on shuffled batches: not scored, too few cells in a batch"
 RUN_STEP = "Run Batch effects on the Run page to see the corrected numbers."
 OTHER_SETUP = "The saved correction is {setup}. Save this set-up and run Batch effects to see its result."
-UNDER_CARDS = "A good correction lowers the batch numbers and keeps the condition number."
+UNDER_CARDS = (
+    "A good correction lowers the variance explained by batch and the batch classifier balanced accuracy, "
+    "and keeps the variance explained by condition."
+)
 SHARES_TABLE_TITLE = "Conditions within each batch (% of the batch's cells)"
 
 
@@ -483,6 +495,7 @@ class _BatchPage:
 
 @ui.page("/batch")
 def batch_page() -> None:
+    """Build the Batch effects page (`/batch`) for the cells of the measured wells."""
     with page_frame("Batch effects"):
         exp = STATE.experiment
         if exp is None:

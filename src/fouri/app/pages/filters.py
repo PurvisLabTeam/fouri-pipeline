@@ -1,3 +1,14 @@
+"""The Filters page: filter rules for the `included` column, and the cells each rule keeps.
+
+Each filter rule is shown on a card, with the number of cells left out by the rule alone. The
+number of cells kept by every switched-on rule is stated above the cards. The histogram of the
+feature of the rule last changed or chosen shows the kept cells and the cells left out, stacked.
+The counts and the histogram exclude the cells covered by an artifact mask. Save filters writes
+every rule under `app.filters`, in the format given in the module `Notes` of `fouri.filters`. Save
+filters is refused while two rules have one name or a rule cannot be applied
+(`fouri.filters.keep`). The Use switch of a saved rule writes only `use`.
+"""
+
 from __future__ import annotations
 
 import itertools
@@ -24,7 +35,10 @@ from fouri.filters import FilterRule, apply_filters, keep, saved_filters
 from fouri.io import read_info_file
 from fouri.plots import FONT
 
-LINE = "Excluded cells stay in the table, marked included = false; later steps use only included cells."
+LINE = (
+    "Excluded cells stay in the cell table, with included set to false. "
+    "Batch effects, Embedding and Export use only the included cells."
+)
 NO_RULE = "Add a filter to see which cells it keeps."
 FIX_RED = "Fix the filters marked in red, then save."
 KINDS = {
@@ -206,7 +220,7 @@ class _FiltersPage:
                 covered_line = ui.label(_covered_line(self.covered)).classes("text-sm muted")
                 covered_line.set_visibility(self.covered > 0)
                 self.unreadable_line = ui.label(
-                    f"The saved filters can't be read: {self.unreadable} Rename one and save."
+                    f"The saved filters can't be read. {self.unreadable} Rename one and save."
                 ).classes("text-sm text-negative")
                 self.unreadable_line.set_visibility(bool(self.unreadable))
                 self.rule_list = ui.column().classes("w-full gap-2")
@@ -265,7 +279,7 @@ class _FiltersPage:
         marker, measure = place if place is not None else (None, None)
         with ui.row().classes("w-full no-wrap gap-1"):
             marker_box = ui.select(list(menu), value=marker, label="Feature", with_input=True).classes("w-7/12")
-            measure_box = ui.select(list(menu[marker]) if marker else [], value=measure, label="measure").classes(
+            measure_box = ui.select(list(menu[marker]) if marker else [], value=measure, label="Measure").classes(
                 "w-5/12"
             )
 
@@ -490,6 +504,7 @@ class _FiltersPage:
 
 @ui.page("/filters")
 def filters_page() -> None:
+    """Build the Filters page, or a notice when no experiment is open or no well measured."""
     with page_frame("Filters"):
         exp = STATE.experiment
         if exp is None:

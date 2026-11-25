@@ -238,7 +238,8 @@ def check_ranking(
     cells = int(_has_values(chosen).sum()) if values == "combat" else len(chosen)
     if not MIN_RANKING_K <= k < cells:
         raise ValueError(
-            f"ranking_k must be {MIN_RANKING_K} or more and below the number of cells ranked ({cells}); got {k}."
+            f"ranking_k must be at least {MIN_RANKING_K} and below the number of cells ranked ({cells}). "
+            f"The value given is {k}."
         )
 
 
