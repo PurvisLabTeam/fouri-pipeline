@@ -70,10 +70,10 @@ earlier cell table. Run Embedding with Overwrite to update it.`
   old subsample and its embeddings as they were. `check_ranking(adata, features, samples, k, values)` refuses unknown
   `values`, a feature not in `.X`, ComBat values without the layer or without corrected cells in the chosen samples,
   chosen samples with no cell, and a `ranking_k` below 4 (`MIN_RANKING_K`, delve's minimum) or not below the number of
-  cells ranked (the chosen samples' cells, those with corrected values for `combat`): `ranking_k must be 4 or more and
-  below the number of cells ranked (60); got 3.` `check_runs(runs, chosen)` refuses a `top_n` outside 1 to the number
-  of distinct features in `chosen`. `rank_features` calls `check_ranking` and `embed_grid` calls `check_runs`, so the
-  set-up tab's ranking gives the same refusal.
+  cells ranked (the chosen samples' cells, those with corrected values for `combat`): `ranking_k must be at least 4 and
+  below the number of cells ranked (60). The value given is 3.` `check_runs(runs, chosen)` refuses a `top_n` outside 1
+  to the number of distinct features in `chosen`. `rank_features` calls `check_ranking` and `embed_grid` calls
+  `check_runs`, so the set-up tab's ranking gives the same refusal.
   The cells selected keep their rows of `layers["combat"]` when Batch effects has run.
 - `values`, taken by `rank_features`, `embed`, `embed_grid` and, after `seed`, `run.make_embeddings`: `original`
   reads `.X`, `combat` reads `layers["combat"]`, written by Batch effects (`.claude/rules/batch-effects.md`); any

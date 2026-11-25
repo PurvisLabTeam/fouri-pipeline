@@ -1,4 +1,15 @@
-"""The Labels & gates page."""
+"""The Labels & gates page: label rules set by cut-offs on one feature or by gates on two.
+
+Cut-offs are set on the histogram of a feature for the chosen samples' cells, with suggested
+cut-offs (`fouri.features.suggest_cutoffs`). Gates are drawn on a scatter plot of two features. The
+cells shown are the cells not covered by an artifact mask and kept by the switched-on filters
+(`fouri.app.rules.kept_cells`), or every cell with Show all cells. Each plot shows the same number
+of cells shown from each well, at most Cells per well (`fouri.features.stratified_rows`). The class
+shares are computed from every cell shown. When the saved filters cannot be read or applied, the
+message refusing the filters is shown above the plot. Save label writes the rule under
+`app.labels`, in the format given in the module `Notes` of `fouri.labels`. The Add to cell table
+switch of a saved rule writes only `use`.
+"""
 
 from __future__ import annotations
 
@@ -272,7 +283,7 @@ def _picker(menu: Menu, label: str, column: str | None, on_pick: Callable[[str],
     marker, measure = place if place is not None else (None, None)
     with ui.row().classes("w-full no-wrap gap-1"):
         marker_box = ui.select(list(menu), value=marker, label=label, with_input=True).classes("w-7/12")
-        measure_box = ui.select(list(menu[marker]) if marker else [], value=measure, label="measure").classes("w-5/12")
+        measure_box = ui.select(list(menu[marker]) if marker else [], value=measure, label="Measure").classes("w-5/12")
 
     async def new_marker(e: ValueChangeEventArguments[Any]) -> None:
         if not e.value:
@@ -431,7 +442,7 @@ class _LabelsPage:
         return NEW_TAB if index is None or index >= len(self.saved) else str(index)
 
     def refresh_tabs(self) -> None:
-        self.unreadable_line.text = f"The saved labels can't be read: {self.unreadable} Open one and rename it."
+        self.unreadable_line.text = f"The saved labels can't be read. {self.unreadable} Open one and rename it."
         self.unreadable_line.set_visibility(bool(self.unreadable))
         self.tabs.clear()
         with self.tabs:
@@ -1075,9 +1086,9 @@ class _LabelsPage:
         if gates.gates:
             count = len(gates.gates)
             question = (
-                f"Changing the axes clears the {count} gates. Go on?"
+                f"Changing the axes clears the {count} gates. Continue?"
                 if count > 1
-                else ("Changing the axes clears the gate. Go on?")
+                else ("Changing the axes clears the gate. Continue?")
             )
             self.asking = True
             try:
@@ -1243,6 +1254,7 @@ class _LabelsPage:
 
 @ui.page("/labels")
 def labels_page() -> None:
+    """Build the Labels & gates page, or a notice when no experiment is open or no well measured."""
     with page_frame("Labels & gates"):
         exp = STATE.experiment
         if exp is None:

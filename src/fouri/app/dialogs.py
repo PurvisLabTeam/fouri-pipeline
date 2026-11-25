@@ -17,7 +17,7 @@ from nicegui import ui
 
 
 def _start_folder(start: str | Path) -> Path:
-    """Return the folder a dialog opens in: ``start`` or the nearest folder above it, else home."""
+    """Return the directory a dialog opens in: ``start`` or the nearest parent, else home."""
     path = Path(start).expanduser() if str(start).strip() else Path.home()
     for folder in (path, *path.parents):
         if folder.is_dir():
@@ -40,10 +40,11 @@ def _named_file(folder: Path, name: str | None) -> Path | None:
 
 
 async def _listing_dialog(start: Path, *, suffix: str | None, name: str | None = None) -> Path | None:
-    """List folders, and ``suffix`` files when choosing a file; return the choice or None.
+    """List directories, and ``suffix`` files when choosing a file; return the choice or None.
 
-    The box at the top shows the folder listed. Enter on a path typed there goes to that folder,
-    or chooses a ``suffix`` file; a path without a drive or root is read against the folder listed.
+    The box at the top shows the directory listed. Enter on a path typed there goes to that
+    directory, or chooses a ``suffix`` file; a path without a drive or root is read against the
+    directory listed.
     """
     here = start
     with ui.dialog() as dialog, ui.card().classes("w-[560px]"):
@@ -91,10 +92,10 @@ async def _listing_dialog(start: Path, *, suffix: str | None, name: str | None =
                     dialog.submit(path)
                     return
                 kind = "is a file" if suffix is None else f"isn't a {suffix} file"
-                ui.notify(f"{path.name} {kind}; showing its folder.", type="warning")
+                ui.notify(f"{path.name} {kind}; showing its directory.", type="warning")
                 go(path.parent)
             else:
-                ui.notify(f"No such folder: {path}", type="negative")
+                ui.notify(f"No such directory: {path}", type="negative")
                 where.value = str(here)
 
         where.on("keydown.enter", go_typed)
@@ -102,7 +103,7 @@ async def _listing_dialog(start: Path, *, suffix: str | None, name: str | None =
         with ui.row().classes("w-full justify-end mt-2"):
             ui.button("Cancel", on_click=lambda: dialog.submit(None)).props("flat")
             if suffix is None:
-                ui.button("Use this folder", on_click=lambda: dialog.submit(here))
+                ui.button("Use this directory", on_click=lambda: dialog.submit(here))
     chosen = await dialog
     dialog.delete()
     return chosen if isinstance(chosen, Path) else None

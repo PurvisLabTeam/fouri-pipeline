@@ -1,8 +1,14 @@
-"""The Run page: choose the steps, the wells and each step's settings, run them, and follow the run.
+"""The Run page: the steps, wells, and settings of a run, and the run's progress.
 
-The page never runs a step: it starts a ``Run``, whose steps are programs of their own, and shows
-what they report. The run's progress is read by the app's own timer, so leaving the page leaves
-the run going. With no GPU found, Run asks before Segment nuclei runs on the CPU.
+Run starts a `fouri.app.runner.Run` of the ticked steps on the chosen wells, each step in a
+subprocess. The Progress card shows the messages and progress bars that the steps report. The run
+continues when the page is left. A confirmation dialog is shown before Segment nuclei runs on the
+CPU when no GPU is found, and before Convert images deletes and reconverts the changed wells
+(`fouri.preprocess.changed_wells`). The cards of Build cell table, Batch effects, and Embedding
+state the switched-on filters and labels, the saved batch set-up, and the embedding set-up. When Run
+is clicked, the saved filters, labels, and set-ups are read again from the `experiment.json` file
+and sent as the steps' settings. The page's choices are kept between pages
+(`fouri.app.state.kept_choices`).
 """
 
 from __future__ import annotations
@@ -48,7 +54,7 @@ SECTION_TITLE = "text-[1.05rem] font-semibold"
 BADGE_STYLE = "background: var(--c-primary-soft); color: var(--c-primary)"
 WORKER_CHOICES = {0: "Automatic", 1: "1", 2: "2", 4: "4", 8: "8", 12: "12"}  # 0 is Automatic
 MAX_BARS = 3  # the step's own bars shown under the step bar
-IDLE = "Nothing running."
+IDLE = "No run in progress."
 # the step bar's color and the line above it once a run has ended
 ENDINGS = {
     "done": ("positive", "Finished: all wells complete."),
@@ -82,7 +88,7 @@ WEEKDAYS = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")  # not %a, which fo
 
 
 def open_bars(progress: StepProgress) -> list[Bar]:
-    """Return the step's open bars from the outermost in, each the latest opened inside the last."""
+    """Return up to `MAX_BARS` open bars of a step, outermost first, each the latest in the last."""
     still_open = {bar.bar: bar for bar in progress.bars.values() if not bar.closed}
     chain: list[Bar] = []
     inside: int | None = None
@@ -110,20 +116,13 @@ def _step_bar(progress: StepProgress) -> Bar | None:
 
 
 def step_share(progress: StepProgress) -> float:
-    """Return how far a step has got by its latest outermost bar, which keeps its share once closed.
-
-    A stopped step closes that bar while its last items finish, so the step bar holds its place.
-    """
+    """Return the fraction done of a step's latest outermost bar, open or closed, else 0.0."""
     bar = _step_bar(progress)
     return _share(bar) if bar is not None else 0.0
 
 
 def step_time_left(progress: StepProgress, now: float, images: int | None = None) -> float | None:
-    """Return the step's seconds left, or None before a rate exists.
-
-    By the step's outermost bar, or, given Segment nuclei's count of images to segment, by image:
-    each well's bar inside it moves once per image, and the step's bar opening starts the clock.
-    """
+    """Return a step's seconds left by the outermost bar, or by image given `images`, else None."""
     bar = _step_bar(progress)
     if bar is None:
         return None
@@ -140,11 +139,7 @@ def _amount(number: float) -> str:
 
 
 def time_left_text(seconds: float, now: float) -> str:
-    """Return a bar's time left as tqdm writes it and the clock time it should be done.
-
-    02:45 left, done about 2:32 PM; 9:41:10 left, done about Tue 7:05 AM, the weekday shown when it
-    falls on another day.
-    """
+    """Return the time left and the finish time as text, with the weekday when on another day."""
     done_at = dt.datetime.fromtimestamp(now + seconds)
     clock = f"{done_at.hour % 12 or 12}:{done_at.minute:02d} {'AM' if done_at.hour < 12 else 'PM'}"
     if done_at.date() != dt.datetime.fromtimestamp(now).date():
@@ -153,12 +148,12 @@ def time_left_text(seconds: float, now: float) -> str:
 
 
 def segments_on_cpu(run: Run) -> bool:
-    """Return whether the run's Segment nuclei was told to run on the CPU."""
+    """Return whether the run's Segment nuclei request has the setting `allow_cpu` true."""
     return any(request.step == Step.SEGMENT and request.settings.get("allow_cpu") is True for request in run.requests)
 
 
 def ending(run: Run) -> str:
-    """Return how an ended run went: done, failed (a step failed) or stopped (stopped early)."""
+    """Return the outcome of an ended run: `done`, `failed` when a step failed, else `stopped`."""
     outcomes = [progress.outcome for progress in run.progress]
     if all(outcome == "done" for outcome in outcomes):
         return "done"
@@ -578,6 +573,7 @@ def _content(exp: Experiment) -> None:
 
 @ui.page("/run")
 def run_page() -> None:
+    """Build the Run page (`/run`): the Wells card, a card per step, and the Progress card."""
     with page_frame("Run"):
         exp = STATE.experiment
         if exp is None:

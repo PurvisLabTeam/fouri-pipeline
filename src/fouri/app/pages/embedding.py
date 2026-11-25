@@ -1,4 +1,14 @@
-"""The Embedding page."""
+"""The Embedding page: the embeddings of the subsample and the embedding set-up.
+
+The view tab plots an embedding of the `standard_adata_sub.h5ad` file, with the cells colored by a
+marker or a group, and lists the embedding's record. A note above the embedding states when the
+subsample was drawn from an earlier cell table. The set-up tab sets the features, samples,
+`ranking_k`, `top_n`, and runs of the embedding set-up, ranks the chosen features on the subsample
+(`fouri.embedding.rank_features`), estimates the run time of the ticked runs, and saves the set-up
+under `app.embedding` (`fouri.embedding_setup`). With no set-up saved, the set-up tab opens on the
+default set-up of every feature and every sample. Without a subsample, the set-up tab offers the
+features of the measured cells and ranks no feature.
+"""
 
 from __future__ import annotations
 
@@ -62,8 +72,7 @@ CORRECTED_NOTE = (
 )
 VALUES_CHOICES = {ORIGINAL: "Original", COMBAT: "ComBat-corrected"}
 VALUES_GONE = (
-    "The saved set-up uses ComBat-corrected values, which the subsample no longer has. Saving uses the original "
-    "values."
+    "The saved set-up uses ComBat-corrected values, but the subsample holds none. Saving uses the original values."
 )
 
 VIEW_TAB = "View embeddings"
@@ -74,17 +83,19 @@ FEATURES_CHOSEN = "{chosen} of {offered} features chosen"
 VALUES_HINT = "Enter one or more values separated by commas (e.g. 40, 80); one embedding is made per combination."
 RANKING_TITLE = "Feature ranking: Laplacian score on the chosen features' neighbor graph (lower = smoother)"
 NO_SUBSAMPLE = (
-    "No subsample yet, so no ranking. Save the set-up and run Embedding on the Run page: it makes the "
-    "subsample first, then these embeddings."
+    "No subsample yet. Save the set-up and run Embedding on the Run page to draw the subsample and compute these "
+    "embeddings. The ranking appears once the subsample exists."
 )
-NO_SAMPLE_IDS = "The wells in experiment.json have no sample IDs, so there are no samples to choose."
+NO_SAMPLE_IDS = "The wells in experiment.json have no sample IDs. Set sample IDs on the Experiment page."
 CHOOSE_FEATURE = "Choose at least one feature."
 CHOOSE_SAMPLE = "Choose at least one sample."
 NONE_TICKED = "No embeddings ticked."
 CANT_READ = "The saved set-up can't be read: {reason} Save to replace it."
 RANKING_FAILED = "Can't rank the features: {error}"
 K_TITLE = "Neighbors (k) for the ranking"
-K_TOO_LARGE = "ranking_k must be 4 or more and below the number of cells ranked ({cells:,}); got {k}."
+K_TOO_LARGE = (
+    "Neighbors (k) must be at least 4 and below the number of cells ranked ({cells:,}). The value entered is {k}."
+)
 TOP_N_TITLE = "Top N"
 RANKING_COLUMNS = [
     {"name": "place", "label": "Place", "field": "place", "align": "right"},
@@ -97,7 +108,7 @@ RUN_COLUMNS = [
     {"name": "dims", "label": "Dims", "field": "dims", "align": "left"},
     {"name": "top_n", "label": "Top N", "field": "top_n", "align": "right"},
     {"name": "settings", "label": "Settings", "field": "settings", "align": "left", "style": "white-space: normal"},
-    {"name": "about", "label": "About", "field": "about", "align": "right"},
+    {"name": "about", "label": "Estimated time", "field": "about", "align": "right"},
 ]
 
 
@@ -132,7 +143,7 @@ def _empty_state() -> None:
     with ui.card().classes("p-8 items-center gap-3 max-w-xl mx-auto mt-10"):
         ui.icon("bubble_chart").classes("text-5xl muted")
         ui.label("No embedding yet").classes("text-[1.05rem] font-semibold")
-        ui.label("Set them up in the Set up an embedding tab, then run Embedding on the Run page.").classes(
+        ui.label("Use the Set up an embedding tab, then run Embedding on the Run page.").classes(
             "text-sm muted text-center"
         )
 
@@ -179,7 +190,7 @@ def _view_tab(adata: ad.AnnData, exp: Experiment) -> None:
                 marker_box = ui.select(list(menu), value=view.marker, label="Marker", with_input=True).classes(
                     "w-7/12"
                 )
-                measure_box = ui.select(list(menu[view.marker]), value=view.measure, label="measure").classes("w-5/12")
+                measure_box = ui.select(list(menu[view.marker]), value=view.measure, label="Measure").classes("w-5/12")
             corrected_box = ui.switch("Corrected values", value=view.corrected, on_change=lambda e: correct(e.value))
             corrected_box.set_visibility(has_combat)
             group_box = ui.select(groups, value=view.group, label="Group").classes("w-full")
@@ -353,7 +364,7 @@ def _listed(heading: str, items: list[str]) -> str:
 
 
 def _left_out(features: list[str], samples: list[int], where: str) -> str:
-    return _listed(f"Not in {where}, so left out:", [*features, *(f"sample {sample}" for sample in samples)])
+    return _listed(f"Excluded, not in {where}:", [*features, *(f"sample {sample}" for sample in samples)])
 
 
 def _not_saved(error: Exception) -> str:
@@ -815,6 +826,7 @@ def _setup_tab(exp: Experiment, adata: ad.AnnData | None) -> None:
 
 @ui.page("/embedding")
 def embedding_page() -> None:
+    """Build the Embedding page (`/embedding`), on the view tab when an embedding exists."""
     with page_frame("Embedding"):
         exp = STATE.experiment
         if exp is None:

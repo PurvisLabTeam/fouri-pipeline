@@ -1,4 +1,13 @@
-"""The Models page."""
+"""The Models page: the fine-tuned Cellpose models and fine-tuning.
+
+The page counts the corrected regions saved (`fouri.app.finetuning.corrected_regions`) and lists the
+kept models (`fouri.models.kept_models`), naming the models left out for an unreadable `model.json`
+file. Delete removes a kept model after a confirmation. The Fine-tune button starts Fine-tune
+Cellpose (`fouri.finetune.finetune_cellpose`) on the chosen wells as a run of one step and opens the
+Run page. Fine-tune and Delete are disabled while a run is going. Fine-tune is also disabled until
+the GPU check ends, on a PC without a CUDA GPU, and while Epochs is not an integer of 1 or more. The
+wells chosen and Epochs are kept between pages (`fouri.app.state.kept_choices`).
+"""
 
 from __future__ import annotations
 
@@ -35,6 +44,7 @@ NO_GPU = "Fine-tuning needs a CUDA GPU, and this PC has none."
 
 
 def regions_text(regions: Regions) -> str:
+    """Return the line giving the corrected regions and each well's rounds, or `NO_REGIONS`."""
     if not regions.count:
         return NO_REGIONS
     wells = ", ".join(f"{well} ({', '.join(names)})" for well, names in regions.rounds.items())
@@ -42,6 +52,7 @@ def regions_text(regions: Regions) -> str:
 
 
 def epochs(value: object) -> int | None:
+    """Return the Epochs value as an int, or None for a bool, non-integer, or number below 1."""
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         return None
     if not float(value).is_integer() or value < 1:
@@ -186,6 +197,7 @@ class _ModelsPage:
 
 @ui.page("/models")
 def models_page() -> None:
+    """Build the Models page (`/models`): the kept models, corrected regions, and Fine-tune."""
     with page_frame("Models"):
         exp = STATE.experiment
         if exp is None:
