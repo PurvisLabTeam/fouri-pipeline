@@ -1,4 +1,11 @@
-"""@TODO."""
+"""Command line that opens a napari editor on a well: `python -m fouri.viewers`.
+
+`main` opens the editor named on the command line (a key of `EDITORS`) on the well given by
+`--well`, at the round given by `--round` when present, and waits until the window closes. The exit
+code is 0 when the window closes and 2 for an unknown editor or a well not in the experiment. An
+error while loading the experiment or opening the editor (e.g., a missing `experiment.json`) ends
+the program with exit code 1.
+"""
 
 import argparse
 import sys
@@ -21,7 +28,7 @@ EDITORS: dict[str, type[BaseViewer]] = {
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    """Open a napari editor on one well of the experiment and wait until the window closes."""
+    """Open the editor named in `argv` and return 0 once closed, raising `SystemExit` if refused."""
     parser = argparse.ArgumentParser(
         "python -m fouri.viewers", description="Open the napari viewers for the fouri steps"
     )

@@ -1,3 +1,27 @@
+"""Save logic of the Experiment page: new experiments, paths, details, wells, and sample IDs.
+
+`new_config` returns a new experiment's config: every well with ND2 files in `well_list`, each with
+`sample_ID` 1, `condition_columns` set to `DEFAULT_CONDITION_COLUMNS`, `anchor_round` 0, and the
+directory's name as `experiment_key`. A directory already holding `experiment.json`, a data
+directory without ND2 files for any well, and an unreadable `info_exp.csv` are refused.
+`config_to_save`, `save_details`, and `save_wells` read `experiment.json` again and replace only one
+card's keys. `save_details` and `save_wells` write through `fouri.config.save_config` and return the
+experiment opened again (`fouri.app.state.open_experiment`). `config_to_save` sets the results
+directory in `mac_base_dir` on a PC other than Windows when `mac_base_dir` is set, else in
+`base_dir`. The key is left out when `fouri.config.Experiment` resolves the same base directory
+without the key. The ND2 directory and `info_exp.csv` are set under `paths` (`path_entry`), relative
+to the results directory when inside the directory, in full otherwise. A typed path without a drive
+or root is read against the results directory. With `anchor` None, the saved anchor round is kept.
+`save_wells` keeps a condition column only when the column is a default condition column or has a
+value in at least one well. A sample ID held by wells of two or more conditions (values in the
+condition columns) stays with the wells whose condition is unchanged from `experiment.json` or, when
+none or more than one of those conditions is unchanged, with the condition of the first well in
+plate order (by plate row, then by column). A well absent from `experiment.json` counts as changed.
+The ID is "split off" from the other wells: cleared, then filled. Each well without a sample ID is
+given, in plate order, the ID of the first well with the same condition and an ID, else a new ID
+counting up from one more than the largest integer ID in use.
+"""
+
 from __future__ import annotations
 
 import json
@@ -17,17 +41,19 @@ from fouri.metadata import config_to_table, plate_sort_key, table_to_config, to_
 
 SAMPLE_ID = "sample_ID"
 DETAILS = ("experiment_key", "experiment_name", "cell_type", "passage", "date_completed", "notes")
-ALREADY_THERE = "This folder already has an experiment.json. Open it instead."
+ALREADY_THERE = "This directory already has an experiment.json. Open it instead."
 NO_ND2 = "No ND2 files for any well in {folder}."
 CANT_READ_INFO = "Can't read info_exp.csv: {reason}"
 LISTED_TWICE = "{wells} {verb} listed twice."
 
 
 def same_path(first: str, second: str) -> bool:
+    """Return whether two paths are the same once normalized, regardless of case on Windows."""
     return os.path.normcase(os.path.normpath(first)) == os.path.normcase(os.path.normpath(second))
 
 
 def in_full(value: str, base: str) -> str:
+    """Return a typed path normalized, `~` expanded, read against `base` without a drive or root."""
     path = os.path.expanduser(value.strip())
     pure = PurePath(path)
     return os.path.normpath(path if pure.drive or pure.root else os.path.join(base, path))
@@ -41,6 +67,7 @@ def _inside(path: str, folder: str) -> bool:
 
 
 def path_entry(value: str, base_dir: str, default: str) -> str | None:
+    """Return the `paths` entry for a typed path, or None when blank or `default` in `base_dir`."""
     if not value.strip():
         return None
     path = in_full(value, base_dir)
@@ -52,24 +79,14 @@ def path_entry(value: str, base_dir: str, default: str) -> str | None:
 
 
 def _results_key(config: dict[str, Any]) -> str:
-    """Return the key Experiment reads the results folder from on this PC."""
+    """Return the key Experiment reads the results directory from on this PC."""
     if platform.system() != "Windows" and (config.get("mac_base_dir") or "").strip():
         return "mac_base_dir"
     return "base_dir"
 
 
 def config_to_save(exp: Experiment, *, data: str, info_file: str, results: str, anchor: int | None) -> dict[str, Any]:
-    """Return the experiment's settings with the page's paths and anchor round, as Save writes them.
-
-    The results folder goes to the key it is read from on this PC: ``mac_base_dir`` on a PC that
-    isn't Windows when that is set, ``base_dir`` otherwise. That key is left out only when the
-    folder would be read the same without it: the folder holding experiment.json, with no other
-    key to take over, so on such a PC ``mac_base_dir`` stays while ``base_dir`` is set. The ND2
-    folder and info_exp.csv go under ``paths``, each left out when its box is empty or it is the
-    results folder's own ``data`` or ``info_exp.csv``, relative to the results folder when
-    inside it, and in full otherwise. A path typed without a drive or root is relative to the
-    results folder. ``anchor`` None keeps the saved anchor round.
-    """
+    """Return the config read again, with the Experiment card's paths and anchor round set."""
     config = _read(exp)
     home = os.path.dirname(exp.config_path)
     base_dir = in_full(results, home) if results.strip() else home
@@ -101,6 +118,7 @@ def _reason(error: Exception) -> str:
 
 
 def new_config(folder: Path, *, data: str, info_file: str) -> dict[str, Any]:
+    """Return a new experiment's config for `folder`, raising `ValueError` if refused."""
     base_dir = os.path.normpath(folder)
     config_path = os.path.join(base_dir, CONFIG_NAME)
     if os.path.exists(config_path):
@@ -132,10 +150,12 @@ def new_config(folder: Path, *, data: str, info_file: str) -> dict[str, Any]:
 
 
 def blank(value: object) -> bool:
+    """Return whether a value is blank: None, a float NaN, or empty or whitespace-only text."""
     return value is None or (isinstance(value, float) and pd.isna(value)) or not str(value).strip()
 
 
 def as_sample_id(value: object) -> object:
+    """Return a table value as a sample ID (`fouri.metadata.to_sample_id`), or `""` when blank."""
     if blank(value):
         return ""
     if isinstance(value, np.generic):
@@ -144,6 +164,7 @@ def as_sample_id(value: object) -> object:
 
 
 def wells_table(exp: Experiment) -> pd.DataFrame:
+    """Return the Wells and metadata card's table, sorted by plate row, then by column."""
     wells = sorted(exp.well_list, key=plate_sort_key)
     table = config_to_table(wells, exp.well_metadata)
     table[SAMPLE_ID] = pd.Series([as_sample_id(value) for value in table[SAMPLE_ID]], index=table.index, dtype=object)
@@ -203,12 +224,14 @@ def _conditions_in(config: Mapping[str, Any], condition_columns: Sequence[str]) 
 
 
 def read_saved_conditions(exp: Experiment, condition_columns: Sequence[str]) -> dict[str, tuple[str, ...]]:
+    """Return each well's values in the condition columns, read again from `experiment.json`."""
     return _conditions_in(_read(exp), condition_columns)
 
 
 def split_wells(
     table: pd.DataFrame, condition_columns: Sequence[str], saved_conditions: Mapping[str, tuple[str, ...]]
 ) -> list[str]:
+    """Return the wells whose sample ID is split off on Save, in plate order."""
     ids, conditions, order = _ids_and_conditions(table, condition_columns)
     wells = table["well"].tolist()
     unchanged = _unchanged(table, conditions, saved_conditions)
@@ -218,6 +241,7 @@ def split_wells(
 def fill_sample_ids(
     table: pd.DataFrame, condition_columns: Sequence[str], saved_conditions: Mapping[str, tuple[str, ...]]
 ) -> pd.DataFrame:
+    """Return a copy of the table with split-off sample IDs cleared and blank sample IDs filled."""
     filled = table.copy()
     if SAMPLE_ID not in filled.columns:
         filled[SAMPLE_ID] = ""
@@ -247,6 +271,7 @@ def imported_rows(
     imported: pd.DataFrame,
     columns: Sequence[str],
 ) -> list[dict[str, Any]]:
+    """Return `rows` with the columns of `imported` replaced for the wells listed in `imported`."""
     given = [str(column) for column in imported.columns]
     listed = list(dict.fromkeys(str(well) for well in imported["well"]))
     replaced: list[dict[str, Any]] = []
@@ -274,6 +299,7 @@ def _read(exp: Experiment) -> dict[str, Any]:
 
 
 def save_wells(exp: Experiment, table: pd.DataFrame, condition_columns: Sequence[str]) -> Experiment:
+    """Save the wells table and condition columns, raising `ValueError` for a well listed twice."""
     twice = sorted(set(table.loc[table["well"].duplicated(), "well"]), key=plate_sort_key)
     if twice:
         raise ValueError(LISTED_TWICE.format(wells=", ".join(twice), verb="is" if len(twice) == 1 else "are"))
@@ -293,6 +319,7 @@ def save_wells(exp: Experiment, table: pd.DataFrame, condition_columns: Sequence
 
 
 def save_details(exp: Experiment, details: Mapping[str, str]) -> Experiment:
+    """Save the details given for the keys of `DETAILS`, each stripped except `notes`."""
     config = _read(exp)
     for key in DETAILS:
         if key in details:

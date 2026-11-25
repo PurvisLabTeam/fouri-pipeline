@@ -1,3 +1,19 @@
+"""The mask editor: artifact masks painted by hand on each round of a well.
+
+`ArtifactViewer` shows each channel of a round as the converted image, the painted artifacts, and
+the outline of the final mask (`fouri.artifacts.grow_artifacts`). The edited channel is the channel
+of the active layer. The count line gives the number of the anchor round's cells, nuclei touching
+the image border excluded, covered by the final masks (`fouri.artifacts.remove_covered`): the round
+shown as grown, the other rounds as saved. The editor reads the converted images, the well's
+transforms, the anchor round's label (segmentation mask) file, and each round's mask record and
+artifact mask file. Save writes both mask files of each round with unsaved edits, the mask record
+with `edited` true, in the layout given in the module `Notes` of `fouri.artifacts`. A failed write
+of the artifact mask file restores the round's previous mask record, or removes the new mask record
+when the round had none. A round is refused with `ValueError` when the round's mask record cannot
+be read, or when a channel's painted artifacts are missing from the artifact mask file or differ in
+shape from the round's images.
+"""
+
 import inspect
 import json
 import os
@@ -48,7 +64,7 @@ MIN_SIZE_START = 25
 ARTIFACT_OPACITY = 0.6
 KEY_REDO = "Ctrl+Shift+Z"
 OUTLINE_WIDTH = 2
-COUNT_NOTICE = "Includes cells at image edges and blank areas, already left out by Measure cells."
+COUNT_NOTICE = "Includes cells at image edges and blank areas; Measure cells already excludes these cells."
 
 _MEASURE_DEFAULTS = inspect.signature(measure_wells).parameters
 RING_WIDTH: int = _MEASURE_DEFAULTS["ring_width"].default
@@ -82,6 +98,8 @@ class _Masks:
 
 
 class ArtifactViewer(BaseViewer):
+    """The mask editor, opened on a well. `ValueError` for an unusable mask file or mask record."""
+
     title = "Artifact masks"
 
     rounds: dict[str, _Round]
@@ -349,6 +367,7 @@ class ArtifactViewer(BaseViewer):
         return _Round(index=index, align_signal=align_signal, paths=paths, channels=channels)
 
     def save(self) -> None:
+        """Write the mask files of each round with unsaved edits, re-raising a write error."""
         for key in list(self._edits_due):
             self._after_edit(*key)
         unsaved = self._unsaved_rounds()
@@ -398,10 +417,12 @@ class ArtifactViewer(BaseViewer):
         self._update_count()
         self.prompt(
             f"Saved {', '.join(unsaved)} for {self.well}. "
-            f"Run Measure cells on {self.well} with Overwrite to drop the cells covered by these masks."
+            f"To remove the cells these masks cover, run Measure cells on {self.well} with Overwrite on, "
+            "then Build cell table."
         )
 
     def undo(self) -> None:
+        """Undo the last change to the edited channel's artifacts and regrow the final mask."""
         channel = self._edited_channel()
         if channel is None or self.shown is None:
             return
@@ -434,6 +455,7 @@ class ArtifactViewer(BaseViewer):
         return unsaved
 
     def delete_artifacts(self) -> None:
+        """Delete the selected artifacts of the edited channel, or prompt when none is selected."""
         channel = self._edited_channel()
         if channel is None:
             return
@@ -451,6 +473,7 @@ class ArtifactViewer(BaseViewer):
         self.prompt(f"Deleted {_artifact_list(deleted)} in {self.edited}.")
 
     def new_artifact(self) -> None:
+        """Start painting a new artifact, numbered one above the edited channel's highest number."""
         channel = self._edited_channel()
         if channel is None:
             return
@@ -465,6 +488,7 @@ class ArtifactViewer(BaseViewer):
         self.prompt(f"Painting new artifact {number:,} in {self.edited}. Paint it, then choose another tool.")
 
     def select_artifact(self, number: int, *, add: bool) -> None:
+        """Select artifact `number`, toggled in the selection when `add`. 0 clears the selection."""
         channel = self._edited_channel()
         if channel is None:
             return
@@ -488,12 +512,15 @@ class ArtifactViewer(BaseViewer):
             self.prompt("Choose a tool, or paint.")
 
     def set_spread(self, spread: int) -> None:
+        """Set the spread of the selected artifacts, else of every artifact in the round shown."""
         self._set_values(spread=int(spread))
 
     def set_pad(self, pad: int) -> None:
+        """Set the pad of the selected artifacts, else of every artifact in the round shown."""
         self._set_values(pad=int(pad))
 
     def set_min_size(self, min_size: int) -> None:
+        """Set the minimum size in pixels of a painted artifact included in the final masks."""
         self.min_size = int(min_size)
         if self.shown is None:
             return
@@ -585,7 +612,7 @@ class ArtifactViewer(BaseViewer):
         live = _covered(self.moved[self.shown], self.finals.values())
         others = set().union(*(cells for name, cells in self.saved_covered.items() if name != self.shown))
         self.count_line.value = (
-            f"These masks drop {len(live | others):,} cells in {self.well} ({len(live):,} in {self.shown})."
+            f"These masks cover {len(live | others):,} cells in {self.well} ({len(live):,} in {self.shown})."
         )
         self.count_notice.visible = True
 
