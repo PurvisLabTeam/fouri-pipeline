@@ -40,7 +40,7 @@ from tifffile import imread
 from fouri.align import move_to_anchor, move_to_round
 from fouri.artifacts import final_masks
 from fouri.config import Experiment
-from fouri.io import cell_data_path, load_transforms, read_labels, read_round_table, written_whole
+from fouri.io import atomic_write, cell_data_path, load_transforms, read_labels, read_round_table
 from fouri.metadata import feature_prefix
 from fouri.parallel import Dropped, Failed, check_results, parallel_map
 from fouri.report import say, say_skipped
@@ -196,7 +196,7 @@ def measure_well(
     columns of a round without an artifact mask file are False. Build cell table removes every cell
     with a True cover column (`fouri.artifacts.remove_covered`).
 
-    Writes the cell data file named by `cell_data_path` atomically (`written_whole`). The columns
+    Writes the cell data file named by `cell_data_path` atomically (`atomic_write`). The columns
     are listed in the module's `Notes`. `read_round_table`, `load_transforms`, and `read_labels`
     raise `FileNotFoundError` if the round table, the transforms file, or the anchor round's label
     file does not exist. `final_masks` raises `ValueError` if an artifact mask file does not contain
@@ -369,7 +369,7 @@ def measure_well(
 
     path = cell_data_path(exp, well)
     path.parent.mkdir(parents=True, exist_ok=True)
-    with written_whole(path) as partial:
+    with atomic_write(path) as partial:
         cells.to_csv(partial, index=False)
     return path, starting_cells - len(cells)
 

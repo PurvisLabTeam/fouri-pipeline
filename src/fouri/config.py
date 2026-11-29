@@ -310,7 +310,7 @@ def save_config(config: dict[str, Any], path: str | Path) -> Path:
 
     Sorts `well_list` by plate row, then by column. Drops the `well_metadata` entries of wells not
     in `well_list`. Copies an existing file to `experiment.json.bak` before writing. Writes
-    atomically through `fouri.io.written_whole`.
+    atomically through `fouri.io.atomic_write`.
 
     Parameters
     ----------
@@ -328,7 +328,7 @@ def save_config(config: dict[str, Any], path: str | Path) -> Path:
     -----
     `config` itself is not modified.
     """
-    from .io import written_whole
+    from .io import atomic_write
 
     config = dict(config)
     config["well_list"] = sorted(config.get("well_list", []), key=plate_sort_key)
@@ -337,7 +337,7 @@ def save_config(config: dict[str, Any], path: str | Path) -> Path:
     config_path = config_path_for(path)
     if config_path.exists():
         shutil.copyfile(config_path, config_path.with_name(config_path.name + ".bak"))
-    with written_whole(config_path) as partial, open(partial, "w", encoding="utf-8") as f:
+    with atomic_write(config_path) as partial, open(partial, "w", encoding="utf-8") as f:
         json.dump(config, f, indent=2, ensure_ascii=False)
         f.write("\n")
     return config_path

@@ -418,7 +418,7 @@ def _write_round(
 
     record = {"edited": False, "masks": {signal: {"spread": 0, "pad": 0} for signal in masks}}
     with (
-        io.written_whole(record_path) as partial,
+        io.atomic_write(record_path) as partial,
         open(partial, "w", encoding="utf-8") as fh,
     ):
         json.dump(record, fh, indent=2)

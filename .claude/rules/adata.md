@@ -26,4 +26,4 @@ Loaded with the root `CLAUDE.md` when a file matching `paths` is read.
   set aside, the new CSV and then the new h5ad renamed in through `Path.replace`, the set-aside copy removed); a
   failed write or rename of either leaves both as they were, with no file left beside them, and raises an `OSError` naming
   the file; it then removes `layers["combat"]` from `standard_adata_sub.h5ad` when that file
-  holds one, through `io.written_whole`, every other part of the file unchanged.
+  holds one, through `io.atomic_write`, every other part of the file unchanged.
