@@ -1,6 +1,6 @@
 """Readers, writers, and paths for the pipeline's input and output files.
 
-Paths derive from the directories of a `fouri.config.Experiment`. Writes use `written_whole` for
+Paths derive from the directories of a `fouri.config.Experiment`. Writes use `atomic_write` for
 atomic writes.
 """
 
@@ -379,7 +379,7 @@ def mask_record_path(exp: Experiment, well: str, round_index: int) -> Path:
 
 
 @contextmanager
-def written_whole(path: str | Path) -> Generator[Path]:
+def atomic_write(path: str | Path) -> Generator[Path]:
     """Yield a temporary `.partial` file path to write to and rename over `path`.
 
     Makes writes to `path` atomic. The temporary path is `path` with `.partial` appended to the name
@@ -408,14 +408,14 @@ def written_whole(path: str | Path) -> Generator[Path]:
 
 def write_npz(path: Path, masks_to_write: Mapping[str, npt.NDArray[Any]]) -> None:
     """Write named arrays to a compressed `.npz` file."""
-    with written_whole(path) as partial, open(partial, "wb") as fh:
+    with atomic_write(path) as partial, open(partial, "wb") as fh:
         np.savez_compressed(fh, **masks_to_write, allow_pickle=False)
 
 
 def write_tiff(path: str | Path, array: npt.NDArray[Any], metadata: dict[str, Any] | None = None) -> None:
     """Write an image to a zlib-compressed TIFF, with an OME header when `metadata` is given."""
     path = Path(path)
-    with written_whole(path) as partial:
+    with atomic_write(path) as partial:
         imwrite(partial, array, compression="zlib", ome=metadata is not None, metadata=metadata)
 
 
@@ -427,7 +427,7 @@ def round_table_path(exp: Experiment, well: str) -> Path:
 def save_round_table(exp: Experiment, well: str, table: pd.DataFrame) -> None:
     """Write the round table for a single well to the round table file, without the index."""
     path = round_table_path(exp, well)
-    with written_whole(path) as partial:
+    with atomic_write(path) as partial:
         table.to_csv(partial, index=False)
 
 
@@ -527,7 +527,7 @@ def save_transforms(exp: Experiment, well: str, transforms: npt.NDArray[np.float
         The path of the transforms file written.
     """
     save_path = tmat_path(exp, well, ".npy")
-    with written_whole(save_path) as partial, open(partial, "wb") as fh:
+    with atomic_write(save_path) as partial, open(partial, "wb") as fh:
         np.save(fh, transforms)
     return save_path
 

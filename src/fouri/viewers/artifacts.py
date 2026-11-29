@@ -395,7 +395,7 @@ class ArtifactViewer(BaseViewer):
             mask_path.parent.mkdir(parents=True, exist_ok=True)
             record_path = io.mask_record_path(self.exp, self.well, round_.index)
             previous = record_path.read_bytes() if record_path.exists() else None
-            with io.written_whole(record_path) as partial, open(partial, "w", encoding="utf-8") as fh:
+            with io.atomic_write(record_path) as partial, open(partial, "w", encoding="utf-8") as fh:
                 json.dump(record, fh, indent=2)
             arrays = {
                 f"{prefix}{signal}": array
@@ -874,7 +874,7 @@ def _put_back(path: Path, previous: bytes | None) -> None:
     if previous is None:
         path.unlink(missing_ok=True)
         return
-    with io.written_whole(path) as partial:
+    with io.atomic_write(path) as partial:
         partial.write_bytes(previous)
 
 

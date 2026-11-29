@@ -212,15 +212,15 @@ def test_the_main_file_is_written_before_the_subsample(
     exp = _table(experiment)
     subsample(exp, cells_per_sample=3)
     written: list[Path] = []
-    real_written_whole = io.written_whole
+    real_atomic_write = io.atomic_write
 
     @contextlib.contextmanager
     def record_writes(path: str | Path) -> Iterator[Path]:
         written.append(Path(path))
-        with real_written_whole(path) as partial:
+        with real_atomic_write(path) as partial:
             yield partial
 
-    monkeypatch.setattr(io, "written_whole", record_writes)
+    monkeypatch.setattr(io, "atomic_write", record_writes)
 
     _correct(exp)
 

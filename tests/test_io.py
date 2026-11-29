@@ -27,7 +27,7 @@ FAILURES = [
 def test_a_finished_write_lands_at_the_path_and_leaves_no_partial(tmp_path: Path) -> None:
     path = tmp_path / "cell_data_B02_df.csv"
 
-    with io.written_whole(path) as partial:
+    with io.atomic_write(path) as partial:
         assert partial == tmp_path / "cell_data_B02_df.csv.partial"
         partial.write_text("label,well\n1,B02\n", encoding="utf-8")
         assert not path.exists()
@@ -42,7 +42,7 @@ def test_a_failed_write_leaves_no_file_and_no_partial(
 ) -> None:
     path = tmp_path / "cell_data_B02_df.csv"
 
-    with pytest.raises(error), io.written_whole(path) as partial:
+    with pytest.raises(error), io.atomic_write(path) as partial:
         if wrote_something:
             partial.write_text("label,well\n", encoding="utf-8")
         raise error
@@ -57,7 +57,7 @@ def test_a_failed_write_keeps_the_file_already_there(
     path = tmp_path / "cell_data_B02_df.csv"
     path.write_text("label,well\n1,B02\n2,B02\n", encoding="utf-8")
 
-    with pytest.raises(error), io.written_whole(path) as partial:
+    with pytest.raises(error), io.atomic_write(path) as partial:
         if wrote_something:
             partial.write_text("label,well\n", encoding="utf-8")
         raise error
@@ -82,7 +82,7 @@ def test_saved_transforms_load_back_the_same(experiment: Experiment) -> None:
 def test_label_paths_pass_over_a_partial_tiff(experiment: Experiment) -> None:
     segmented(experiment, "B02", rounds=[0, 1])
 
-    with io.written_whole(io.label_path(experiment, "B02", 2)) as partial:
+    with io.atomic_write(io.label_path(experiment, "B02", 2)) as partial:
         partial.write_bytes(b"the first bytes of a TIFF")
         found = io.label_paths(experiment.segmented, "B02")
 
@@ -100,7 +100,7 @@ def test_a_half_written_cell_data_file_does_not_count_as_measured(experiment: Ex
     header = path.read_text(encoding="utf-8").splitlines()[0]
     path.unlink()
 
-    with io.written_whole(path) as partial:
+    with io.atomic_write(path) as partial:
         partial.write_text(header + "\n", encoding="utf-8")
         state = status.step_status(experiment, Step.MEASURE, ["B02"])["B02"].state
 

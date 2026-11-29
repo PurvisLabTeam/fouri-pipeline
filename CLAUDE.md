@@ -99,7 +99,7 @@ Every step opens the experiment with `load_config`; every folder and the well li
 The app's Experiment page starts an experiment and saves, each with its own Save, its paths and anchor round,
 the details, the wells with their metadata and condition columns, and the derived features; each Save writes
 the file through `save_config`, which copies the previous version to `experiment.json.bak` and writes the new one
-through `io.written_whole`; each Save writes only its own keys, every other key as it was.
+through `io.atomic_write`; each Save writes only its own keys, every other key as it was.
 The page's rules are in `src/fouri/app/CLAUDE.md`.
 
 - `base_dir` is `mac_base_dir` on non-Windows if set, else `base_dir`, else the folder holding the config.
@@ -181,7 +181,7 @@ The Run page shows a question first (`src/fouri/app/CLAUDE.md`); `reconvert` doe
 
 Nothing tracks what an output was made from, so after a hand alignment or a new Segment nuclei run, Measure cells
 needs `overwrite=True`.
-Every output a step writes goes through `io.written_whole`: it is written to its own name plus `.partial`
+Every output a step writes goes through `io.atomic_write`: it is written to its own name plus `.partial`
 (`cell_data_B02_df.csv.partial`), renamed over the output when the write ends cleanly, and removed when it doesn't
 (an error or Ctrl+C), so a stopped run never leaves a half-written file that would count as done and an earlier
 file stays as it was. Readers match exact names or the `.tif` suffix, so a `.partial` left by a killed process is
