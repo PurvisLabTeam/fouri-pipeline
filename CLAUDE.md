@@ -374,8 +374,11 @@ does, the embedding keys (`run_key`) and the `app.embedding` format are in `.cla
 ## Writing for this repo
 
 - `README.md` is written for lab members and `CONTRIBUTING.md` for developers; a change that alters what either file
-  states updates that file in the same commit. The step-by-step browser guide (`docs/pipeline_guide.html`, still on
-  main) is removed on `fouri-refactor`; a tutorial with screenshots replaces the guide in a later release.
+  states updates that file in the same commit. A tutorial with screenshots, the step-by-step guide, comes in a later
+  release.
+- `main` is protected: each change is a short branch off `main` (`feat/…`, `fix/…`, `chore/…`, `docs/…`,
+  `refactor/…`), merged by a pull request with a merge commit once the three Checks jobs pass; squash and rebase
+  merges are off, and the head branch is deleted on merge.
 - The steps' code is in `fouri`: Convert images in `fouri/preprocess.py`, Segment nuclei in `segment.py`, Align
   rounds in `align.py`, Measure cells in `measure.py`, Build cell table's AnnData in `adata.py` and Embedding in
   `embedding.py`; figures go in `plots.py` (plotly). Torch, Cellpose, PHATE and UMAP

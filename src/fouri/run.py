@@ -517,16 +517,16 @@ def command(
 def fouri_version() -> dict[str, str | None]:
     """Return the installed version of the package and the git commit of the package's source.
 
-    The version is the version of the installed `4i-pipeline` distribution. The commit is the short
-    hash of `HEAD` in the git repository holding the `fouri` package directory, with `+changes`
-    appended when a tracked file differs from `HEAD`. Untracked files are not counted. When git is
-    not installed, the directory is not in a git repository, or a git command takes more than 5
-    seconds, the commit is None.
+    The version is the version of the installed `fouri-pipeline` distribution. The commit is the
+    short hash of `HEAD` in the git repository holding the `fouri` package directory, with
+    `+changes` appended when a tracked file differs from `HEAD`. Untracked files are not counted.
+    When git is not installed, the directory is not in a git repository, or a git command takes
+    more than 5 seconds, the commit is None.
 
     Returns
     -------
     dict[str, str | None]
-        The version under `version` and the commit under `commit` (e.g., `{"version": "0.1.0",
+        The version under `version` and the commit under `commit` (e.g., `{"version": "1.0.0",
         "commit": "164b457+changes"}`).
     """
     folder = Path(__file__).parent
@@ -545,7 +545,7 @@ def fouri_version() -> dict[str, str | None]:
             commit = sha.stdout.strip() + ("+changes" if dirty.stdout.strip() else "")
     except (OSError, subprocess.SubprocessError):
         pass
-    return {"version": importlib.metadata.version("4i-pipeline"), "commit": commit}
+    return {"version": importlib.metadata.version("fouri-pipeline"), "commit": commit}
 
 
 def _record(exp: Experiment, entry: dict[str, Any]) -> None:
