@@ -150,21 +150,64 @@ def _on_cpu(lines: _StepLines) -> bool:
     return lines.step == Step.SEGMENT.value and isinstance(settings, dict) and settings.get("allow_cpu") is True
 
 
-def _notes(steps: list[_StepLines]) -> list[str]:
-    notes = [CPU_NOTE] if any(_on_cpu(lines) for lines in steps) else []
+def _table_setting(lines: _StepLines, key: str) -> list[str]:
+    settings = _first(lines).get("settings")
+    if lines.step != Step.TABLE.value or not isinstance(settings, dict):
+        return []
+    names = settings.get(key)
+    return [str(name) for name in names] if isinstance(names, list) else []
+
+
+def _applied(steps: list[_StepLines], key: str) -> list[str]:
+    applied: list[str] = []
+    for lines in steps:
+        for name in _table_setting(lines, key):
+            if name not in applied:
+                applied.append(name)
+    return applied
+
+
+def _failed_note(steps: list[_StepLines]) -> str | None:
     failed: list[str] = []
+    keys = False
     for lines in steps:
         listed = lines.ended.get("failed") if lines.ended is not None else None
         for item in listed if isinstance(listed, list) else []:
+            keys = keys or lines.step == Step.EMBEDDING.value
             if str(item) not in failed:
                 failed.append(str(item))
-    if failed:
-        notes.append(f"failed: {', '.join(failed)}")
+    if not failed:
+        return None
+    return "\n".join(["failed:", *failed]) if keys else f"failed: {', '.join(failed)}"
+
+
+def _notes(steps: list[_StepLines]) -> list[str]:
+    notes = [CPU_NOTE] if any(_on_cpu(lines) for lines in steps) else []
+    filters = _applied(steps, "filters")
+    if filters:
+        notes.append(f"filters: {', '.join(filters)}")
+    labels = _applied(steps, "labels")
+    if labels:
+        notes.append(f"labels: {', '.join(labels)}")
+    failed = _failed_note(steps)
+    if failed is not None:
+        notes.append(failed)
     return notes
 
 
 def clock_text(moment: dt.datetime) -> str:
     return f"{moment:%Y-%m-%d} {moment.hour % 12 or 12}:{moment.minute:02d} {'AM' if moment.hour < 12 else 'PM'}"
+
+
+def done_settings(exp: Experiment, step: Step) -> list[dict[str, Any]]:
+    return [
+        dict(line["settings"])
+        for line in _read_lines(exp)
+        if line["event"] == "ended"
+        and line["step"] == step.value
+        and line.get("outcome") == "done"
+        and isinstance(line.get("settings"), dict)
+    ]
 
 
 def read_runs(exp: Experiment, *, running: str | None = None) -> list[RunRow]:

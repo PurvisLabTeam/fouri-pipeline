@@ -33,10 +33,11 @@ def plot_threshold_histogram(
     bins: int = 256,
     title: str | None = None,
     x_title: str = "pRB / RB",
+    sds: float = 3,
 ) -> go.Figure:
     """Histogram of one feature with the suggested cut-offs and the chosen ones.
 
-    Bars show the cells within 3 standard deviations of the mean, the same cells the
+    Bars show the cells within ``sds`` standard deviations of the mean, the same cells the
     suggestions are worked out from. The figure opens on the stretch where the smoothed
     curve stays above 1 % of its tallest peak, widened to keep every line on screen;
     `bins` bars fill that stretch. Double-clicking the plot zooms out to every bar.
@@ -51,8 +52,11 @@ def plot_threshold_histogram(
         Number of bars across the opening view.
     title : str, optional
         Figure title; by default the number of cells.
-    x_title : str
-        Label of the x axis.
+    x_title : str, optional
+        Label of the x axis. By default "pRB / RB"
+    sds : float, optional
+        How many standard deviations from the mean a cell may lie and still be
+        drawn as a bar and used for suggestions. By default, 3.
 
     Returns
     -------
@@ -68,9 +72,9 @@ def plot_threshold_histogram(
     if values.size == 0:
         raise ValueError("There are no cells with a value to draw.")
 
-    shown = middle_values(values)
-    suggestions = suggest_cutoffs(values)
-    view_start, view_end = curve_range(values)
+    shown = middle_values(values, sds)
+    suggestions = suggest_cutoffs(values, sds)
+    view_start, view_end = curve_range(values, sds)
     lines = [cut for cuts in suggestions.values() for cut in cuts] + [float(cut) for cut in cutoffs]
     low, high = min(view_start, *lines), max(view_end, *lines)
 
@@ -130,7 +134,7 @@ def plot_threshold_histogram(
         font_family=FONT,
         font_size=14,
         title_text=title or f"{values.size:,} cells",
-        title_subtitle_text=_subtitle(values, shown, suggestions, low, high),
+        title_subtitle_text=_subtitle(values, shown, suggestions, low, high, sds),
         # hidden axis from 0 at the bottom of the plot to 1 at the top, for the suggestion lines
         yaxis2={"overlaying": "y", "range": [0, 1], "visible": False, "fixedrange": True},
     )
@@ -167,9 +171,9 @@ def plot_embedding(adata: ad.AnnData, key: str, color_by: str, *, title: str | N
         coordinates along it.
     """
     if key not in adata.obsm:
-        raise ValueError(
-            f"There is no embedding called {key} in this file. Its embeddings are: {', '.join(adata.obsm) or 'none'}."
-        )
+        names = "".join(f"{name}\n" for name in adata.obsm)
+        listed = f"\n{names}" if names else " none."
+        raise ValueError(f"There is no embedding called {key} in this file. Its embeddings are:{listed}")
     is_measurement = color_by in adata.var_names
     if not is_measurement and color_by not in adata.obs.columns:
         raise ValueError(
@@ -295,6 +299,7 @@ def _subtitle(
     suggestions: dict[Threshold, list[float]],
     low: float,
     high: float,
+    sds: float,
 ) -> str:
     parts = []
     if Threshold.OTSU in suggestions and Threshold.VALLEY in suggestions:
@@ -305,5 +310,5 @@ def _subtitle(
         parts.append(f"{off_screen:,} cells off screen (double-click to show)")
     far_out = values.size - shown.size
     if far_out:
-        parts.append(f"{far_out:,} cells more than 3 SD from the mean not drawn")
+        parts.append(f"{far_out:,} cells more than {sds:g} SD from the mean not drawn")
     return " · ".join(parts)

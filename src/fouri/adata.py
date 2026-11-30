@@ -1,6 +1,6 @@
 """@TODO."""
 
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from typing import Any
 
 import anndata as ad
@@ -14,7 +14,6 @@ from fouri.report import say
 
 POSITION_COLUMNS = ["centroid-0", "centroid-1", "bbox-0", "bbox-1", "bbox-2", "bbox-3", "orientation"]
 OLD_COLS_TO_DROP = ["nuc_mask", "ring_mask"]
-LABEL_COLUMN = "pRB_label"  # made by the threshold step, when it has run
 
 MEASURES = ["nuc_mean", "ring_mean", "total_nuc_protein", "nuc_cyto_ratio"]
 CHANNEL_COLUMNS = ["round_index", "channel_name", "excitation_nm", "emission_nm", "exposure_ms"]
@@ -22,19 +21,31 @@ MICROSCOPE_COLUMNS = ["pixel_size_um", "objective", "bit_depth"]
 EXPERIMENT_KEYS = ["experiment_key", "experiment_name", "cell_type", "passage", "date_completed", "notes"]
 
 
-def build_adata(exp: Experiment, fullest_df: pd.DataFrame) -> ad.AnnData:
+def build_adata(exp: Experiment, fullest_df: pd.DataFrame, labels: Sequence[str] = ()) -> ad.AnnData:
     """@TODO."""
     fullest_df = fullest_df.drop(columns=OLD_COLS_TO_DROP, errors="ignore")
     names = [f"C_{i}" for i in range(len(fullest_df))]
 
-    obs_columns = ["label", "well", *metadata_obs_columns(exp), *POSITION_COLUMNS, LABEL_COLUMN]
+    obs_columns = ["label", "well", "included", *labels, *metadata_obs_columns(exp), *POSITION_COLUMNS]
     obs = fullest_df[[col for col in obs_columns if col in fullest_df.columns]].copy()
     obs.index = pd.Index(names)
 
-    features = standardize_columns(fullest_df.drop(columns=obs.columns).select_dtypes("number"))
-    unusable = [col for col in features.columns if features[col].isna().any()]
+    included = (
+        fullest_df["included"] if "included" in fullest_df.columns else pd.Series(data=True, index=fullest_df.index)
+    )
+    numbered = fullest_df.drop(columns=obs.columns).select_dtypes("number")
+    features = standardize_columns(numbered, included)
+    features_included = features[included]
+    numbered_included = numbered[included]
+    unusable = [
+        col for col in features.columns if features_included[col].isna().any() or numbered_included[col].nunique() <= 1
+    ]
     if unusable:
-        say(f"Left out of the AnnData because some cells have no usable value: {', '.join(unusable)}")
+        say(
+            "Left out of the AnnData because some cells have unusable values or all cells have the same value:"
+            + "".join(f"\n{column}" for column in unusable)
+            + "\n"
+        )
         features = features.drop(columns=unusable)
     features.index = pd.Index(names)
 
@@ -56,7 +67,7 @@ def build_adata(exp: Experiment, fullest_df: pd.DataFrame) -> ad.AnnData:
     return adata
 
 
-def _feature_table(exp: Experiment, features: Sequence[str], round_tables: pd.DataFrame) -> pd.DataFrame:
+def _feature_table(exp: Experiment, features: Iterable[str], round_tables: pd.DataFrame) -> pd.DataFrame:
     """Describe each feature: its kind, and for channel features round, signal and acquisition."""
     channels = _same_in_every_well(round_tables, ["round_name", "signal"], CHANNEL_COLUMNS)
     rows = [
@@ -101,7 +112,7 @@ def _experiment_info(exp: Experiment, round_tables: pd.DataFrame) -> dict[str, A
             for col, value in microscope.iloc[0].items()
             if col != "all"
         },
-        "round_tables": round_tables.astype(dict.fromkeys(round_tables.select_dtypes("object").columns, str)),
+        "round_tables": round_tables.astype(dict.fromkeys(round_tables.select_dtypes(["object", "str"]).columns, str)),
     }
 
 

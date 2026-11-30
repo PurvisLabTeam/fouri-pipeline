@@ -24,7 +24,7 @@ uv run pytest -m 'not slow and not gpu'  # the quick tests; -m slow for the ones
 # run one notebook top to bottom without touching the file in the repo
 uv run jupyter nbconvert --to notebook --execute --output-dir /tmp/nbrun 06_calculate_cell_properties.ipynb
 
-# run one step as its own program, as the app does (steps: convert segment align measure table embedding)
+# run one step as its own program, as the app does (steps: convert segment align measure table embedding export)
 uv run python -m fouri.run measure --config ~/data/4i_local_test/experiment.json --wells B02 --settings '{"overwrite": true}'
 ```
 
@@ -38,7 +38,7 @@ which ship no type information. `fouri` is installed editable, so changes under 
 kernel restart.
 
 Not every notebook runs headless: `01` needs a CUDA GPU (it raises if Cellpose can't use one, unless its
-`allow_cpu` setting is `True`: about 20 minutes per image on the processor); `03` is hand work in napari and
+`allow_cpu` setting is `True`); `03` is hand work in napari and
 `02` ends with an optional check, both in the alignment viewer (`fouri.viewers.AlignmentViewer`);
 `05` is not used for now (see the file table); `07` has two alternative threshold
 cells (one cutoff or two) meant to be run one or the other, so a top-to-bottom run keeps the two-cutoff labels.
@@ -48,25 +48,67 @@ cells (one cutoff or two) meant to be run one or the other, so a top-to-bottom r
 Each notebook's first code cell is `CONFIG = r'...experiment.json'` followed by
 `exp = load_config(CONFIG)`; every folder and the well list come from `exp` (`fouri.config.Experiment`).
 `setup_experiment.ipynb` calls `fouri.setup_form` (an ipywidgets plate form), and the app's Experiment page
-saves its paths and anchor round; both write the file through `save_config`, which keeps the previous version
-as `experiment.json.bak`.
+starts an experiment and saves, each with its own Save, its paths and anchor round, the details, the wells
+with their metadata and condition columns, and the derived features; both write the file through
+`save_config`, which keeps the previous version as `experiment.json.bak`, and each of the page's Saves
+writes only its own keys, every other key as it was.
+
+- New experiment (`fouri.app.wells.new_config`) writes experiment.json in a results folder, which it creates
+  when missing: every well with ND2 files, no metadata, `DEFAULT_CONDITION_COLUMNS`, `anchor_round` 0, the
+  folder's name as `experiment_key` and the paths written as the page writes them (below). It refuses a
+  folder that already has an experiment.json, an ND2 folder with no well's files, or an info_exp.csv that
+  can't be read.
+- The details card (`wells.save_details`) writes `experiment_key`, `experiment_name`, `cell_type`, `passage`,
+  `date_completed` and `notes`, as the setup form does. The wells card (`wells.save_wells`) writes
+  `well_list`, `well_metadata` (`metadata.table_to_config`) and `condition_columns`, and is refused while
+  `check_metadata` finds an error. The standard three keep their Condition ticks whatever their values; an
+  added column with no value in any well is saved in neither. With no ND2 files found, wells can be removed
+  but not added, and the two ND2 checks are skipped. Import CSV replaces only the CSV's own columns for
+  the wells it lists.
+- The page never changes a sample ID already set, only one typed in its table or imported (a whole number
+  above 0; a cleared one counts as none). On Save, `wells.fill_sample_ids` gives a well with none the ID of
+  the first well in plate order with the same values in the condition columns, else one more than the
+  largest ID, in plate order; it does not call `assign_sample_ids`, which numbers every well again.
 
 - `base_dir` is `mac_base_dir` on non-Windows if set, else `base_dir`, else the folder holding the config.
 - Folder names are `DEFAULT_PATHS` in `config.py`; each can be overridden in the config's `paths`
   (relative to `base_dir` or absolute). A new folder needs an entry there and a property on `Experiment`.
-- The app's Experiment page (`config_to_save` in `fouri/app/pages/experiment.py`) writes the results folder
+- The app's Experiment page (`config_to_save` in `fouri/app/pages/experiment.py`, with `path_entry` in
+  `fouri/app/wells.py`) writes the results folder
   to the key it is read from on that PC (`mac_base_dir` on non-Windows if set, else `base_dir`), left out
   only when the same folder would be read without it (the folder holding the config, with no other key to
   take over: on non-Windows `mac_base_dir` stays while `base_dir` is set), and the ND2 folder and info_exp.csv as
   `paths.data`/`paths.info_file`, each left out when its box is empty or it is base_dir's own `data` or
   `info_exp.csv`, relative to `base_dir` when inside it, in full otherwise. A path typed without a drive or
   root is read as relative to the results folder.
-- The format stays readable as Lauryn's older `project_config` files (`experiment_key`, `base_dir`,
+- The format stays readable as the older `project_config` files (`experiment_key`, `base_dir`,
   `mac_base_dir`, `well_list`, `well_metadata`); `Experiment.__getitem__`/`.get` exist for code written
   against that dict. New fields must be optional.
 - Optional `anchor_round`: the round every other round is aligned onto, counted from 0 like `round_index`;
   default 0, the first round in `info_exp.csv`. The app's Experiment page sets it and always writes it, 0
   included. It is not in the setup form, which keeps any key it does not manage when it saves.
+- Optional `app`: what the app's pages save, through `save_config`. `app.filters` is a list of filter rules,
+  each with `name`, `use` (the page's switch), `rule` and `feature` (a column name such as
+  `R0_DNA_total_nuc_protein`): `middle_percentiles` takes `low`/`high` as percentiles from 0 to 100,
+  `robust_sd` takes `sds`, `between` takes `low`/`high` in the feature's own values, and `per_sample`
+  (optional, false when left out) judges each `sample_ID` on its own cells. `fouri.filters.saved_filters`
+  reads them, an empty list when either key is missing, and refuses two rules with one name. `app.labels` is a
+  list of label rules, each with `column` (the label's name, and the column it becomes), `use` and `rule`: a
+  `threshold` takes `feature`, one or two `cutoffs` and `classes`, one name more than the cut-offs
+  (`set_on_samples` and `sds` are the page's record of how the cut-offs were chosen; Build cell table ignores
+  them); a `gates` rule takes `x`, `y` and `gates`, each gate a `class`, a `shape` and `points`, [x, y] pairs in
+  the features' own values: two opposite corners for a `rectangle`, the outline (three or more) for a `freehand`
+  (`x_log10` and `y_log10` are the page's record of whether each axis was drawn on log10, a value on such an axis
+  saved as 10 to the value drawn; Build cell table ignores them).
+  `fouri.labels.saved_labels` reads them the same way and refuses two labels with one column. `app.embedding`
+  is the experiment's one embedding set-up, saved by the Embedding page's set-up tab: `picked` (column names),
+  `samples` (sample IDs), `ranking_k`, `top_n` (a list), `methods` (always both `PHATE` and `UMAP`, each with
+  `dims`, empty when the method makes no run, and `settings`, a list of values per setting as
+  `fouri.embedding` passes them: `knn`, `t`, `gamma`, `decay`, `n_pca`; `n_neighbors`, `min_dist`, `metric`),
+  `skipped` (the `run_key` of each run unticked), `seed` and `values` (`original` until batch correction).
+  `fouri.app.embeddings.saved_setup` reads it, None when missing, and refuses one with a key missing or of the
+  wrong type; `embedding_settings` turns it into what the Run page's Embedding card sends `make_embeddings`:
+  every run of the set-up not skipped, `picked`, `samples`, `ranking_k` and `seed`.
 - Wells are always zero-padded (`B02`), normalized by `metadata.normalize_well`, sorted by `plate_sort_key`.
 - Committed notebooks keep the placeholder `CONFIG = r'Z:\PATH\TO\EXPERIMENT\experiment.json'`; do not
   commit a local path.
@@ -85,8 +127,9 @@ the writing and the reading side, so change them together.
 | 04 | removed: 06 moves the anchor's outlines into each round instead of measuring aligned copies of the images | — |
 | 05 | not used for now: it draws masks on 04's aligned images and its masks never removed cells (07 dropped `nuc_mask`/`ring_mask`). Masks return with the artifact U-Net, and will remove the cells they cover | — |
 | 06 | `cell_data/cell_data_{well}_df.csv` (no row-number column; older ones have `Unnamed: 0`) | 07 |
-| 07 | `fullest_df.csv`, `standard_adata.h5ad` in `base_dir` | 08 |
+| 07 | `fullest_df.csv`, `standard_adata.h5ad` in `base_dir`: every cell, with `included` (true or false: whether the filters named in Build cell table's `filters` setting kept it) and a column per label named in its `labels` setting; excluded cells stay in both | 08 |
 | 08 | `standard_adata_sub.h5ad` in `base_dir`: the subsample with every measurement, each embedding in `.obsm` and the settings that made it in `.uns["embeddings"]`. Rerunning the subsample replaces the file and its embeddings | — |
+| Export | `exports/<name>.h5ad` or `exports/<name>.csv` in `base_dir` (`fouri.export.export_cells`, not listed on the Run page: the app's Export page, `fouri/app/pages/export.py`, starts the step and lists the exports made, with Load settings, which refills its form from the run record, and Delete): the included cells, or with embeddings the subsampled cells still included, each with its metadata, label columns and the features chosen, as measurements, z-scores (as built or from `layers["combat"]`) or both; an existing file is replaced only with `overwrite`, which the page sends after asking | nothing in the pipeline |
 
 `NNN` is the 0-based `round_index`, zero-padded to 3 digits. A step run through `python -m fouri.run` (the app)
 also adds a "started" and an "ended" line to `run_record.jsonl` in `base_dir` (`io.run_record_path`). The app's
@@ -96,7 +139,7 @@ is the run's start time in ISO's compact form, `20261109T173005`, with `-2`, `-3
 of that id already exists.
 
 File names live in `fouri/io.py` (`round_table_path`, `tmat_path`, `cell_data_path`, `label_paths`,
-`label_path`, `fullest_df_path`, `adata_path`, `adata_sub_path`, `run_record_path`), with the functions that read and write those
+`label_path`, `fullest_df_path`, `adata_path`, `adata_sub_path`, `run_record_path`, `export_path`), with the functions that read and write those
 files.
 
 The round table is only read through `fouri.io.read_round_table`. Reading falls back to the `df_{well}.pkl`
@@ -172,34 +215,74 @@ rules, read from disk, for the app's Status page; change it with a step's skip r
 
 ## Metadata and notebook 07
 
-- `sample_ID` is filled by `metadata.assign_sample_ids` unless every well already has one: wells with the
-  same values in `condition_columns` share an ID, numbered in plate order.
+- `sample_ID` is filled by `metadata.assign_sample_ids` (the setup form) unless every well already has one:
+  wells with the same values in `condition_columns` share an ID, numbered in plate order. The app's
+  Experiment page fills only the wells with none (`wells.fill_sample_ids`, above).
 - `features.build_fullest_df` joins each well's CSV (via `io.cell_data_path`, dropping an old `Unnamed: 0`
   column if present) with its `well_metadata`; `treatment_time` is renamed
   `treatment time` in `fullest_df` and `adata.obs` (`_OBS_NAMES`), the name 07 has always used.
   `sample_ID` stays a category of numbers (08 selects samples with `isin([1, 2, …])`), other metadata text.
 - `derived_features` are `pandas.eval` formulas applied in order, so one may use an earlier one; a formula
-  naming a missing column is skipped with a printed message rather than raising.
-- 07's pRB thresholds are its own cells, unchanged until the app. `fouri.adata.build_adata(exp, fullest_df)`
-  then builds the AnnData: `.obs` = label, well, metadata, centroid, bbox, orientation and `pRB_label` if a
-  threshold ran; `.X` = every other number column z-scored, a column left with NaN (a missing or infinite
-  value, or one value in every cell) dropped and named (old 07 dropped them silently: Clara's 1.3 file lost
-  all 22 `_nuc_cyto_ratio` features to a few cells with a ring mean of 0); `.var` = kind (channel, shape,
+  naming a missing column is skipped with a printed message rather than raising, and any other error stops
+  Build cell table. The app's Experiment page checks them the same way (`fouri.app.derived.check_formulas`) on
+  `Cells.base`, the measured wells' cells as `build_fullest_df` joins them, and refuses to save a row that would
+  stop Build cell table, a blank row, a name used twice, a measured column's name or a cell-page group's.
+- Build cell table (`run.build_cell_table(exp, filters=(), labels=())`) applies the saved filters named in its
+  `filters` setting after the derived features, so a filter may use one, and adds the result as the column
+  `included`.
+  `fouri.filters.keep` works out one rule on every cell of the table by itself: the percentiles (numpy's
+  linear ones) and `robust_sd`'s median and median absolute deviation (times 1.4826) come from the cells with a
+  value, per `sample_ID` when `per_sample` is set (it changes nothing for `between`), both bounds are kept, and
+  an empty or infinite value is never kept. `apply_filters` checks every rule before working any out, then
+  returns `included` (true where every rule keeps the cell) and each rule's count of the cells it leaves out on
+  its own, whatever the others do. Build cell table refuses, before writing anything, a name no saved filter
+  has, a feature the table lacks, or a rule that can't be applied (unknown kind, missing field, bad bounds,
+  `per_sample` without `sample_ID`); it says each rule's count and the total kept. With no names every cell is
+  included and nothing is said about filters.
+- Then Build cell table applies the saved labels named in its `labels` setting (`fouri.labels`) to every cell,
+  included or not, each as a column named as the label's `column`: a category with the classes in saved order,
+  every one listed even with no cell in it, and no value for a cell in no class. `label_cells` splits a
+  threshold as `features.threshold_labels` does: with one cut-off, below it the first class and at or above it
+  the second; with two, below the lower the first, from the lower to the upper both kept the second, above the
+  upper the third. Gates are tried in saved order and a cell takes the first that holds it: a rectangle holds
+  the cells between its corners on both axes, both bounds kept, a freehand gate those inside its outline as
+  matplotlib's `Path` finds them; gates with one class name form one class. An empty or infinite value gives
+  no class. `apply_labels` checks every rule before working any out; Build cell table refuses, before writing
+  anything, a name no saved label has, a feature the table lacks, a label named as a column the table already
+  has, or a rule that can't be applied (unknown kind, missing field, no cut-off or more than two, classes not
+  one more than the cut-offs, no gate, an unknown shape, a rectangle without two corners, a freehand gate with
+  fewer than three points, a point that isn't two finite numbers); it says each label's cells per class and in
+  no class. Given no names, `named_filters` and `named_labels` return no rules without reading the saved ones,
+  so a mistake in saved rules stops only a run that names some. The run record's settings name the filters and
+  labels applied.
+- 07's pRB thresholds are its own cells, unchanged until the app.
+  `fouri.adata.build_adata(exp, fullest_df, labels=())` then builds the AnnData: `.obs` = label, well,
+  `included`, the label columns Build cell table hands it (kept as categories), metadata, centroid, bbox and
+  orientation; 07's own `pRB_label` stays in `fullest_df.csv` but no longer reaches `.obs`, since the notebooks
+  are not kept working; `.X` = every other number column z-scored with the mean and sample SD of the
+  included cells, applied to every cell. A column is dropped from `.X` and named when an included cell has no
+  usable value (missing or infinite) or when its included cells all hold one value, judged by the values
+  themselves, not by the SD coming out 0, which values not stored exactly in binary miss (old 07 dropped such
+  columns silently, judged over every cell: an earlier experiment lost all 22 `_nuc_cyto_ratio` features to a
+  few cells with a ring mean of 0). An excluded cell may hold an empty value in `.X`; a table with no
+  `included` column counts every cell as included. `.var` = kind (channel, shape,
   derived), round, signal, measure and acquisition from the round tables (a value differing between wells
   left empty and named); `.uns` = setup-form details, condition columns, derived formulas, plate, microscope,
   round tables. It saves `fullest_df.csv` (no row-number column) and `standard_adata.h5ad`.
 - For the app: `features.suggest_cutoffs` (Otsu, two-cut Otsu, the valley of the smoothed curve, on cells
-  within 3 SD of the mean), `features.threshold_labels` and `plots.plot_threshold_histogram` (plotly; the
-  cut-off lines are its only shapes, so a page can make every shape draggable, and the Otsu–valley band is a
-  trace). 07 doesn't use them yet.
+  within `sds` SD of the mean, 3 by default; `middle_values`, `curve_range` and `plot_threshold_histogram`
+  take the same `sds`), `features.threshold_labels(values, cutoffs, classes)` (the classes are the label's
+  names; `fouri.labels` uses it) and `plots.plot_threshold_histogram` (plotly; the cut-off lines are its only
+  shapes, so a page can make every shape draggable, and the Otsu–valley band is a trace). 07 doesn't use them.
 
 ## Embeddings (08)
 
 `fouri/embedding.py`, one call per step, all on `standard_adata_sub.h5ad` (`io.adata_sub_path`):
 
-- `subsample(exp, cells_per_sample=2000, seed=42)`: sketchKH kernel herding grouped by `sample_ID`, from
-  `standard_adata.h5ad`; lowered to the smallest sample's count (sketch would do it silently), recorded in
-  `.uns["subsample"]`. Every feature stays in `.X`, so an embedding can be colored by any measurement.
+- `subsample(exp, cells_per_sample=2000, seed=42)`: sketchKH kernel herding grouped by `sample_ID`, on the
+  included cells of `standard_adata.h5ad` (every cell when it has no `included` column); a sample the filters
+  left with no included cell is refused, by name, before anything is sketched or written; lowered to the
+  smallest sample's count of included cells (sketch would do it silently), recorded in `.uns["subsample"]`. Every feature stays in `.X`, so an embedding can be colored by any measurement.
 - `rank_features(adata, features, samples=None, k=100)`: the picked features decide which cells are
   neighbors (k of them), and delve's `feature_select` scores every feature by how smoothly it changes
   between neighbors, lower is better. For the picked features this is exactly old 08's Laplacian ranking.
@@ -212,7 +295,8 @@ rules, read from disk, for the app's Status page; change it with a step's skip r
 - `make_runs(method, dims, top_n, settings)` builds a `Run` (method, dims, top_n, settings) per combination;
   `embed_grid(exp, runs, picked, *, samples, ranking_k, seed, n_workers)` ranks once, runs every `Run` side by
   side with `parallel_map` on its top-ranked picked features, and saves each under
-  `X_{method}_{dims}d_top{n}_{setting}{value}…` (settings sorted). The same run with the same picked
+  `X_{method}_{dims}d_top{n}_{setting}{value}…` (settings sorted), the name `run_key(run)` gives, which the
+  app's set-up tab also uses, so the set-up, the Run page and `embed_grid` agree. The same run with the same picked
   features, samples, ranking k and seed replaces its embedding (the result is identical); other inputs get
   `_2`, `_3`. `.uns["embeddings"][key]` records method, dims, top_n, settings, picked, the samples actually
   used, ranking_k, seed, and the features used with their scores.
@@ -281,7 +365,7 @@ rules, read from disk, for the app's Status page; change it with a step's skip r
 
 ## Checking a change
 
-On Omar's workstation, `~/data/4i_refactor_test/experiment.json` is a one-well (B02) experiment whose
+On the maintainer's workstation, `~/data/4i_refactor_test/experiment.json` is a one-well (B02) experiment whose
 `paths` point at the raw data and pre-refactor segmentation in `~/data/4i_baseline/`.
 `~/data/4i_baseline/old/` holds the pre-refactor outputs to compare against, e.g.
 `old/cell_data/cell_data_B02_df.csv` against `~/data/4i_refactor_test/cell_data/cell_data_B02_df.csv`.

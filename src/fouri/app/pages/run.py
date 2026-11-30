@@ -17,13 +17,24 @@ from typing import Any
 from nicegui import ui
 from tqdm import tqdm
 
+from fouri.app.embeddings import embedding_settings
 from fouri.app.gpu import cpu_minutes, images_to_segment
 from fouri.app.plate import plate
+from fouri.app.rules import switched_on_filters, switched_on_labels
 from fouri.app.runner import Bar, Run, StepProgress, StepRequest, time_left
 from fouri.app.shell import page_frame, running_line
 from fouri.app.state import POLL_SECONDS, STATE, run_going, stop_run
-from fouri.app.steps import DESCRIPTIONS, Setting, can_tick, default, settings_for, shown_settings, whole_number
-from fouri.config import Experiment
+from fouri.app.steps import (
+    DESCRIPTIONS,
+    RUN_PAGE_STEPS,
+    Setting,
+    can_tick,
+    default,
+    settings_for,
+    shown_settings,
+    whole_number,
+)
+from fouri.config import Experiment, load_config
 from fouri.metadata import normalize_well, plate_sort_key
 from fouri.run import STEP_NAMES
 from fouri.status import PER_WELL_STEPS, Step
@@ -51,6 +62,13 @@ CHECKING_GPU = "Checking for a GPU…"
 NO_GPU = "No GPU found"
 STILL_CHECKING = "Still checking for a GPU. Try again in a moment."
 ON_CPU_LINE = "Segment nuclei runs on the CPU: no GPU found."
+NO_FILTERS = "No filters switched on."
+FILTERS_UNREADABLE = "The saved filters can't be read. Fix them on the Filters page."
+NO_LABELS = "No labels switched on."
+LABELS_UNREADABLE = "The saved labels can't be read. Fix them on the Labels & gates page."
+NO_EMBEDDING_SETUP = "Set up the embeddings on the Embedding page first."
+EMBEDDING_UNREADABLE = "The embedding set-up can't be read. Save it again on the Embedding page."
+ALL_SKIPPED = "Every embedding set up is skipped. Tick some on the Embedding page."
 WEEKDAYS = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")  # not %a, which follows the PC's language
 
 
@@ -268,6 +286,48 @@ def _gpu_line() -> None:
     timer = ui.timer(GPU_LINE_SECONDS, show)
 
 
+def _filters_line(exp: Experiment) -> bool:
+    try:
+        names = switched_on_filters(exp)
+    except ValueError:
+        ui.label(FILTERS_UNREADABLE).classes("text-xs text-negative mt-1")
+        return False
+    ui.label(f"Filters switched on: {', '.join(names)}." if names else NO_FILTERS).classes("text-xs mt-1")
+    return True
+
+
+def _labels_line(exp: Experiment) -> bool:
+    try:
+        names = switched_on_labels(exp)
+    except ValueError:
+        ui.label(LABELS_UNREADABLE).classes("text-xs text-negative mt-1")
+        return False
+    ui.label(f"Labels switched on: {', '.join(names)}." if names else NO_LABELS).classes("text-xs mt-1")
+    return True
+
+
+def _embedding_line(exp: Experiment) -> bool:
+    try:
+        settings = embedding_settings(exp)
+    except ValueError:
+        ui.label(EMBEDDING_UNREADABLE).classes("text-xs text-negative mt-1")
+        return False
+    if settings is None:
+        ui.label(NO_EMBEDDING_SETUP).classes("text-xs mt-1")
+        return False
+    count = len(settings["runs"])
+    if not count:
+        ui.label(ALL_SKIPPED).classes("text-xs mt-1")
+        return False
+    noun = "embedding" if count == 1 else "embeddings"
+    ui.label(f"{count} {noun} set up on the Embedding page.").classes("text-xs mt-1")
+    return True
+
+
+def _tickable(step: Step) -> bool:
+    return step == Step.EMBEDDING or can_tick(step)
+
+
 async def _ask_cpu(images: int) -> bool:
     """Ask before Segment nuclei runs on the CPU; return whether to go ahead."""
     count = f"{images} image{'' if images == 1 else 's'}"
@@ -287,7 +347,12 @@ async def _ask_cpu(images: int) -> bool:
 
 
 def _step_card(
-    badge: int, step: Step, ticked: dict[Step, bool], overwrite: dict[Step, bool], values: dict[str, Any]
+    exp: Experiment,
+    badge: int,
+    step: Step,
+    ticked: dict[Step, bool],
+    overwrite: dict[Step, bool],
+    values: dict[str, Any],
 ) -> None:
     with ui.card().classes("w-full p-3 gap-1"):
         with ui.row().classes("items-center no-wrap w-full gap-3"):
@@ -296,11 +361,20 @@ def _step_card(
             ).style(BADGE_STYLE)
             with ui.column().classes("gap-0 grow"):
                 box = ui.checkbox(STEP_NAMES[step]).bind_value(ticked, step).classes("font-medium -ml-2")
-                if not can_tick(step):
+                if not _tickable(step):
                     box.disable()
                 ui.label(DESCRIPTIONS[step]).classes("text-xs muted -mt-1")
                 if step == Step.SEGMENT:
                     _gpu_line()
+                if step == Step.TABLE:
+                    filters_read = _filters_line(exp)
+                    labels_read = _labels_line(exp)
+                    if not (filters_read and labels_read):
+                        ticked[step] = False
+                        box.disable()
+                if step == Step.EMBEDDING and not _embedding_line(exp):
+                    ticked[step] = False
+                    box.disable()
             if step in PER_WELL_STEPS:
                 ui.switch("Overwrite").bind_value(overwrite, step).props("dense")
         settings = shown_settings(step)
@@ -318,7 +392,7 @@ def _color(bar: ui.linear_progress, name: str) -> None:
 def _progress_card(start: Callable[[], Awaitable[None]]) -> None:
     with ui.card().classes("grow p-5 gap-2"):
         ui.label("Progress").classes(SECTION_TITLE)
-        step_line = ui.label(IDLE).classes("font-medium")
+        step_line = ui.label(IDLE).classes("font-medium whitespace-pre-wrap")
         # instant-feedback: bars jump to a new value, so a new run starts empty instead of sliding
         step_bar = ui.linear_progress(value=0, show_value=False).props("size=10px color=primary instant-feedback")
         rows = []
@@ -383,9 +457,10 @@ def _progress_card(start: Callable[[], Awaitable[None]]) -> None:
                 return
             how = ending(run)
             color, text = ENDINGS[how]
-            failed = [well for progress in run.progress for well in progress.failed]
+            failed = [item for progress in run.progress for item in progress.failed]
+            keys = any(progress.step is Step.EMBEDDING and progress.failed for progress in run.progress)
             if how == "failed" and failed:
-                text += f" Failed: {', '.join(failed)}."
+                text += " Failed:\n" + "\n".join(failed) if keys else f" Failed: {', '.join(failed)}."
             step_line.text = text
             step_bar.value = 1
             _color(step_bar, color)
@@ -398,15 +473,15 @@ def _progress_card(start: Callable[[], Awaitable[None]]) -> None:
 def _content(exp: Experiment) -> None:
     wells = sorted({normalize_well(well) for well in exp.well_list}, key=plate_sort_key)
     picked = dict.fromkeys(wells, True)
-    ticked = dict.fromkeys(Step, False)
-    overwrite = dict.fromkeys(Step, False)
-    values = {step: {s.name: default(step, s.name) for s in shown_settings(step)} for step in Step}
+    ticked = dict.fromkeys(RUN_PAGE_STEPS, False)
+    overwrite = dict.fromkeys(RUN_PAGE_STEPS, False)
+    values = {step: {s.name: default(step, s.name) for s in shown_settings(step)} for step in RUN_PAGE_STEPS}
     workers = {"count": 0}
 
     async def start() -> None:
         if run_going():
             return
-        chosen = [step for step in Step if ticked[step] and can_tick(step)]
+        chosen = [step for step in RUN_PAGE_STEPS if ticked[step] and _tickable(step)]
         if not chosen:
             ui.notify("Tick at least one step.", type="warning")
             return
@@ -431,6 +506,26 @@ def _content(exp: Experiment) -> None:
                 if not await _ask_cpu(images) or run_going():
                     return
                 on_cpu = True
+        embedding: dict[str, Any] | None = None
+        if Step.EMBEDDING in chosen:
+            try:
+                embedding = embedding_settings(load_config(exp.config_path, announce=False))
+            except (OSError, ValueError) as error:
+                ui.notify(f"The run could not start: {error}", type="negative")
+                return
+            if embedding is None or not embedding["runs"]:
+                ui.notify(NO_EMBEDDING_SETUP if embedding is None else ALL_SKIPPED, type="negative")
+                return
+        filters: list[str] = []
+        labels: list[str] = []
+        if Step.TABLE in chosen:
+            try:
+                saved = load_config(exp.config_path, announce=False)
+                filters = switched_on_filters(saved)
+                labels = switched_on_labels(saved)
+            except (OSError, ValueError) as error:
+                ui.notify(f"The run could not start: {error}", type="negative")
+                return
         requests = [
             StepRequest(
                 step,
@@ -442,6 +537,12 @@ def _content(exp: Experiment) -> None:
         ]
         if on_cpu:  # this run only: the next run's settings start without it
             next(request for request in requests if request.step == Step.SEGMENT).settings["allow_cpu"] = True
+        if Step.TABLE in chosen:
+            table_settings = next(request for request in requests if request.step == Step.TABLE).settings
+            table_settings["filters"] = filters
+            table_settings["labels"] = labels
+        if embedding is not None:
+            next(request for request in requests if request.step == Step.EMBEDDING).settings.update(embedding)
         try:
             run = Run(exp.config_path, requests)
             run.start()
@@ -457,8 +558,8 @@ def _content(exp: Experiment) -> None:
                 ui.label("Wells already done are skipped unless Overwrite is on.").classes("text-sm muted")
             _wells_card(exp, picked)
             ui.select(WORKER_CHOICES, label="Wells processed in parallel").bind_value(workers, "count").classes("w-80")
-            for badge, step in enumerate(Step, start=1):
-                _step_card(badge, step, ticked, overwrite, values[step])
+            for badge, step in enumerate(RUN_PAGE_STEPS, start=1):
+                _step_card(exp, badge, step, ticked, overwrite, values[step])
         _progress_card(start)
 
 
