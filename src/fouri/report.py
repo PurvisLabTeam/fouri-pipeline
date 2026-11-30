@@ -111,7 +111,7 @@ def finished(outcome: Literal["done", "failed", "stopped"], *, failed: Sequence[
     _write({"event": "finished", "outcome": outcome, "failed": list(failed), "error": error})
 
 
-class _FileBar(tqdm):
+class _FileBar(tqdm):  # type: ignore[type-arg]
     """A tqdm bar that draws nothing and writes its progress to the progress file instead."""
 
     def __init__(self, items: Any, *, desc: str | None, total: float | None, leave: bool, unit: str) -> None:

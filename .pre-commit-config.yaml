@@ -22,6 +22,12 @@ repos:
         types_or: [python, pyi]
         files: ^src/
         pass_filenames: false
+      - id: pydoclint
+        name: pydoclint
+        entry: uvx pydoclint@0.12.0
+        language: unsupported
+        types_or: [python, pyi]
+        files: ^src/
       - id: quick-tests
         name: quick tests
         entry: uv run --no-sync pytest -m "not slow and not gpu"

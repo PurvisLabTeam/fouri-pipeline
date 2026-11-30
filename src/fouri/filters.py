@@ -91,7 +91,7 @@ def saved_filters(exp: Experiment) -> list[dict[str, Any]]:
     `experiment.json` is not read again. The returned list is the list held in `Experiment.config`,
     not a copy.
     """
-    filters = exp.config.get("app", {}).get("filters")
+    filters: list[dict[str, Any]] | None = exp.config.get("app", {}).get("filters")
     if filters is None:
         return []
     names = [str(f.get("name")) for f in filters]
@@ -185,7 +185,9 @@ def keep(table: pd.DataFrame, rule: Mapping[str, Any]) -> pd.Series:
     per_sample = rule.get("per_sample", False)
     if not per_sample or kind is FilterRule.BETWEEN:
         return _keep_group(feature, rule, kind)
-    return feature.groupby(table["sample_ID"], observed=True).transform(_keep_group, rule=rule, kind=kind)
+    return cast(
+        pd.Series, feature.groupby(table["sample_ID"], observed=True).transform(_keep_group, rule=rule, kind=kind)
+    )
 
 
 def _keep_group(values: pd.Series, rule: Mapping[str, Any], kind: FilterRule) -> pd.Series:
@@ -210,7 +212,7 @@ def _keep_group(values: pd.Series, rule: Mapping[str, Any], kind: FilterRule) ->
             low = median - bound
             high = median + bound
 
-    return (values >= low) & (values <= high)
+    return cast(pd.Series, (values >= low) & (values <= high))
 
 
 def _check_rule(table: pd.DataFrame, rule: Mapping[str, Any]) -> FilterRule:

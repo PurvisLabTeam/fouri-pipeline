@@ -146,7 +146,7 @@ def segment_wells(
 
     import torch
 
-    torch.sparse.check_sparse_tensor_invariants.disable()
+    torch.sparse.check_sparse_tensor_invariants.disable()  # type: ignore[no-untyped-call]
 
     from cellpose import models
 

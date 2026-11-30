@@ -281,7 +281,7 @@ def subsampled(exp: Experiment, rows: Sequence[int], key: str, *, cell_table: bo
             "scores": np.linspace(0.1, 0.2, len(features)),
         }
     }
-    with io.written_whole(io.adata_sub_path(exp)) as partial:
+    with io.atomic_write(io.adata_sub_path(exp)) as partial:
         adata.write_h5ad(partial)
 
 

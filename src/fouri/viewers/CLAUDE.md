@@ -60,7 +60,7 @@ Read with the root `CLAUDE.md` when a file under `src/fouri/viewers/` is read.
   the count. Save first runs any regrow still queued from the last stroke, so the final mask holds it, then writes
   every round edited: the `.json` with `edited` true, each channel's spread and pad as its file
   had them and each artifact's under `artifacts`, then the `.npz` with `outlines_` and `final_` per channel, both
-  through `io.written_whole`; when the `.npz` write fails, the round's previous `.json` is written back, or the new
+  through `io.atomic_write`; when the `.npz` write fails, the round's previous `.json` is written back, or the new
   one removed when the round had none, and the error is shown. Find artifacts never replaces such a round. A round with an `.npz` lacking outlines for a
   channel or holding an array of another shape, or with an unreadable `.json`, is refused and never written over. The
   panel is docked as its Qt widget (`panel.native`): napari

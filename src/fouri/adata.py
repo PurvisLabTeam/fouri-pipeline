@@ -48,7 +48,7 @@ import pandas as pd
 
 from fouri.config import Experiment
 from fouri.features import MEASURES, metadata_obs_columns, standardize_columns
-from fouri.io import COMBAT_LAYER, adata_path, adata_sub_path, fullest_df_path, read_round_table, written_whole
+from fouri.io import COMBAT_LAYER, adata_path, adata_sub_path, atomic_write, fullest_df_path, read_round_table
 from fouri.metadata import config_to_table, feature_prefix
 from fouri.report import say
 
@@ -137,7 +137,7 @@ def build_adata(exp: Experiment, fullest_df: pd.DataFrame, labels: Sequence[str]
     temporary files are removed. A failed rename raises `OSError` naming the file not replaced.
 
     When the `standard_adata_sub.h5ad` file has the layer `COMBAT_LAYER`, the layer is removed and
-    the file is written again atomically (`written_whole`). The rest of the file is unchanged.
+    the file is written again atomically (`atomic_write`). The rest of the file is unchanged.
     Reports the number of cells and features saved.
 
     Parameters
@@ -214,7 +214,7 @@ def build_adata(exp: Experiment, fullest_df: pd.DataFrame, labels: Sequence[str]
         sub = ad.read_h5ad(adata_sub)
         if COMBAT_LAYER in sub.layers:
             del sub.layers[COMBAT_LAYER]
-            with written_whole(adata_sub) as partial:
+            with atomic_write(adata_sub) as partial:
                 sub.write_h5ad(partial)
     say(f"Saved {adata.n_obs:,} cells and {adata.n_vars} features to {adata_path(exp)}")
     return adata
