@@ -3,3 +3,6 @@
 !.gitignore
 !.gitattributes
 !.python-version
+!/.claude/
+/.claude/*
+!/.claude/rules/
