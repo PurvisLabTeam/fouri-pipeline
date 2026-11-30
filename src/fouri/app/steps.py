@@ -32,6 +32,7 @@ SETTINGS: dict[Step, list[Setting]] = {
         Setting("diameter", "Cell diameter", "number"),
         Setting("flow_threshold", "Flow threshold", "number"),
         Setting("cellprob_threshold", "Cell probability threshold", "number"),
+        Setting("min_size", "Smallest nucleus kept (px)", "number"),
     ],
     Step.ALIGN: [Setting("downscale_factor", "Downscale factor", "number")],
     Step.MEASURE: [Setting("ring_width", "Ring width", "number"), Setting("ring_gap", "Ring gap", "number")],
@@ -53,6 +54,8 @@ DESCRIPTIONS = {
 
 # the steps whose n_workers counts wells: Segment nuclei has no pool, and Embedding's counts runs
 WELL_WORKER_STEPS = (Step.CONVERT, Step.ALIGN, Step.MEASURE)
+
+RUN_PAGE_STEPS: tuple[Step, ...] = tuple(step for step in Step if step is not Step.EXPORT)
 
 
 def _parameters(step: Step) -> dict[str, inspect.Parameter]:

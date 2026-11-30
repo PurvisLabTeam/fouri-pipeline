@@ -30,15 +30,25 @@ class Method(StrEnum):
 
 def subsample(exp: Experiment, cells_per_sample: int = 2000, seed: int = 42) -> ad.AnnData:
     rpath = adata_path(exp)
-    data = ad.read_h5ad(rpath)
-    cells_per_sample_actual = data.obs["sample_ID"].value_counts()
+    adata = ad.read_h5ad(rpath)
+    selected = adata if "included" not in adata.obs.columns else adata[adata.obs["included"]]
+    adata_samples = set(adata.obs["sample_ID"])
+    selected_samples = set(selected.obs["sample_ID"])
+    if adata_samples != selected_samples:
+        missing_samples = sorted(str(s) for s in (adata_samples - selected_samples))
+        raise ValueError(
+            "The folowing samples have no cells left after filters so they cannot be subsampled. "
+            "Either change the filters on the Filters page, or leave the sample(s) out of the experiment: "
+            f"{', '.join(missing_samples)}"
+        )
+    cells_per_sample_actual = selected.obs["sample_ID"].value_counts()
     min_cells = cells_per_sample_actual.min()
     min_cells_sample = typing.cast(int, cells_per_sample_actual.idxmin())
     if min_cells < cells_per_sample:
         say(f"Subsampling to {min_cells} cells because sample {min_cells_sample} only has that many cells.")
         cells_per_sample = min_cells
     _, subsampled = sketch(
-        data, sample_set_key="sample_ID", num_subsamples=cells_per_sample, frequency_seed=seed, n_jobs=-1
+        selected, sample_set_key="sample_ID", num_subsamples=cells_per_sample, frequency_seed=seed, n_jobs=-1
     )
     subsampled.uns["subsample"] = {"cells_per_sample": cells_per_sample, "seed": seed}
     with written_whole(adata_sub_path(exp)) as partial:
@@ -113,8 +123,9 @@ def _check_features(adata: ad.AnnData, features: Sequence[str]) -> None:
     not_in_file = [name for name in features if name not in adata.var_names]
     if not_in_file:
         raise ValueError(
-            "The following features were selected for ranking but do not exist in the anndata file: "
-            f"{', '.join(not_in_file)}"
+            "The following features were selected for ranking but do not exist in the anndata file:"
+            + "".join(f"\n{name}" for name in not_in_file)
+            + "\n"
         )
 
 
@@ -170,8 +181,9 @@ def embed_grid(
     out_of_range = [run for run in runs if not 1 <= run.top_n <= len(order)]
     if out_of_range:
         raise ValueError(
-            f"A run can use 1 to {len(order)} features, but these ask for something else: "
-            + ", ".join(_run_key(run) for run in out_of_range)
+            f"A run can use 1 to {len(order)} features, but these ask for something else:"
+            + "".join(f"\n{run_key(run)}" for run in out_of_range)
+            + "\n"
         )
 
     coordinates = parallel_map(
@@ -181,7 +193,7 @@ def embed_grid(
         unit="run",
         n_workers=n_workers,
         mem_per_worker=EMBED_MEM_PER_WORKER,
-        names=[_run_key(run) for run in runs],
+        names=[run_key(run) for run in runs],
     )
 
     used_samples = sorted(int(sample) for sample in adata.obs["sample_ID"][_sample_mask(adata, samples)].unique())
@@ -203,7 +215,7 @@ def embed_grid(
             "features": features,
             "scores": ranking[features].to_numpy(),
         }
-        key = _free_key(adata, _run_key(run), record)
+        key = _free_key(adata, run_key(run), record)
         adata.obsm[key] = coords
         embeddings[key] = record
         keys.append(key)
@@ -211,12 +223,15 @@ def embed_grid(
     if keys:  # a file where every run failed is left as it was
         with written_whole(path) as partial:
             adata.write_h5ad(partial)
-        say(f"Saved {len(keys)} embedding(s) to {path.name}: {', '.join(keys)}")
+        say(
+            f"Saved {len(keys)} embedding(s) to {path.name}, under these names in .obsm (the cell coordinates) "
+            'and .uns["embeddings"] (the settings that made each):' + "".join(f"\n{key}" for key in keys) + "\n"
+        )
     check_results(coordinates, unit="run")
     return keys
 
 
-def _run_key(run: Run) -> str:
+def run_key(run: Run) -> str:
     # e.g. X_phate_3d_top10_gamma1_knn80_tauto; settings sorted by name, so a run keeps its key
     parts = [f"X_{run.method.lower()}", f"{run.dims}d", f"top{run.top_n}"]
     parts += [f"{name}{value}" for name, value in sorted(run.settings.items())]

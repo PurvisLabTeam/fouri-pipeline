@@ -41,6 +41,7 @@ DEFAULT_PATHS = {
     "aligned_tiffs": "aligned_tiffs",
     "masks": "masks",
     "cell_data": "cell_data",
+    "exports": "exports",
 }
 
 DEFAULT_CONDITION_COLUMNS = ["treatment", "dose", "treatment_time"]
@@ -170,6 +171,10 @@ class Experiment:
     def cell_data(self):
         return self.paths["cell_data"]
 
+    @property
+    def exports(self):
+        return self.paths["exports"]
+
     def file(self, name):
         """Path of a file directly in base_dir, e.g. exp.file('standard_adata.h5ad')."""
         return os.path.join(self.base_dir, name)
@@ -191,7 +196,7 @@ class Experiment:
 
 
 def _resolve_base_dir(config, config_path):
-    """base_dir from the config if set (project_config-style), else the config file's folder."""
+    """base_dir from the config if set (project_config style), else the config file's folder."""
     if platform.system() != "Windows" and (config.get("mac_base_dir") or "").strip():
         return os.path.normpath(config["mac_base_dir"].strip())
     if (config.get("base_dir") or "").strip():
