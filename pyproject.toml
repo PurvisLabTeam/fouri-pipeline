@@ -39,7 +39,6 @@ dev = [
     "mypy>=2.4.1",
     "pandas-stubs>=3.1.0.261029",
     "pre-commit>=4.7.0",
-    "pydoclint>=0.12.0",
     "pyqt6-webengine==6.11.* ; sys_platform == 'linux'",
     "pytest>=9.2.0",
     "pytest-cov>=7.1.0",

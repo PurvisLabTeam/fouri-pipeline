@@ -30,7 +30,7 @@ uv sync                        # create/update .venv (Python 3.12, locked by uv.
 uv run ruff check src tests    # lint src/fouri and the tests
 uv run ruff format src tests   # format them
 uv run mypy                    # type-check src/fouri
-uv run pydoclint src/fouri     # check the docstrings of src/fouri against the signatures
+uvx pydoclint@0.12.0 src/fouri # check the docstrings of src/fouri against the signatures, outside .venv
 uv run pytest -m 'not slow and not gpu'  # the quick tests; -m slow for the ones importing torch or UMAP
 uv run pre-commit install      # once per clone: install the commit and push hooks of .pre-commit-config.yaml
 
@@ -62,7 +62,7 @@ the run, and exits with the step's code.
 
 `.github/workflows/checks.yml`, the workflow `Checks`, runs on every pull request and every push to `main`, on Ubuntu,
 Windows and macOS with `fail-fast` off and uv's cache off: `uv sync --locked`, `uv run ruff check src tests`,
-`uv run ruff format --check src tests`, `uv run mypy`, `uv run pydoclint src/fouri` and
+`uv run ruff format --check src tests`, `uv run mypy`, `uvx pydoclint@0.12.0 src/fouri` and
 `uv run pytest -m "not gpu" -n 0 --tb=short`. On Ubuntu only, a step before `uv sync --locked` installs `libgl1`,
 `libegl1`, `libxkbcommon-x11-0` and `libdbus-1-3` with `apt-get`, for Qt; the test step adds `--cov=fouri` with a
 terminal report, a Markdown report appended to the job summary and `coverage.xml`; and a last step uploads
@@ -76,8 +76,11 @@ member's clone, never set up with that command, has no hooks. Before each commit
 `ruff format` run on the staged Python files under `src/` and `tests/`, `mypy`, given no file names, runs when a
 Python file under `src/` is staged, and `pydoclint` runs on the staged Python files under `src/`. Before each push, `pytest -m "not slow and not gpu"` runs. A hook fixing or
 reformatting a file stops the commit and leaves the change unstaged in the working tree, to be reviewed, staged and
-committed again; no hook stages a file. Each hook calls `uv run --no-sync`, so ruff, mypy, pydoclint and pytest are the
-versions installed from `uv.lock`, and no hook changes the environment or `uv.lock`. While the hooks run, pre-commit
+committed again; no hook stages a file. Each hook except pydoclint calls `uv run --no-sync`, so ruff, mypy and pytest are
+the versions installed from `uv.lock`; pydoclint runs through `uvx` at the version pinned in the hook and the workflow
+(0.12.0), in a separate environment and absent from the dev group: pydoclint's dependency `docstring-parser-fork`
+and magicgui's `docstring-parser` install the same `docstring_parser` module, the one installed last breaking the
+other. No hook changes the environment or `uv.lock`. While the hooks run, pre-commit
 sets every unstaged edit to a tracked file aside and restores the edits afterwards, so commits, pushes and hand runs
 of the hooks are made only while other sessions working in the same tree wait at a commit point; mypy and the tests
 also read untracked files of the working tree.

@@ -19,13 +19,13 @@ uv run pre-commit install
 uv run ruff check src tests
 uv run ruff format src tests
 uv run mypy
-uv run pydoclint src/fouri
+uvx pydoclint@0.12.0 src/fouri
 uv run pytest -m 'not slow and not gpu'
 ```
 
 - **ruff** lints (`check`) and formats (`format`) `src` and `tests` with the rule families in `pyproject.toml` (read more about rule families in [Ruff's Rule Docs](https://docs.astral.sh/ruff/rules/)).
 - **mypy** checks `src/fouri` in strict mode. Calls into library functions without type information carry `# type: ignore[no-untyped-call]` comments. The libraries without type information are listed in the override in `pyproject.toml`.
-- **pydoclint** checks each numpy-style docstring of `src/fouri` against the signature. Public modules, classes, and functions in `src/fouri` have numpy-style docstrings. One-line docstrings are accepted, and docstrings with a `Parameters` section must list every parameter with the type of the annotation.
+- **pydoclint** checks each numpy-style docstring of `src/fouri` against the signature. Public modules, classes, and functions in `src/fouri` have numpy-style docstrings. One-line docstrings are accepted, and docstrings with a `Parameters` section must list every parameter with the type of the annotation. pydoclint runs through `uvx` in a separate environment, outside the project's environment: pydoclint's dependency `docstring-parser-fork` and the `docstring-parser` package required by napari's `magicgui` install the same `docstring_parser` module.
 - **pytest** runs the tests in parallel (pytest-xdist) and prints no traceback by default; `--tb=short` prints one. The marker `slow` is set on tests that import torch, Cellpose, PHATE or UMAP (`uv run pytest -m slow`), and `gpu` for tests that require a CUDA GPU. `uv run pytest -n 0` runs the tests serially, as in CI.
 
 ## Hooks
@@ -35,7 +35,7 @@ uv run pytest -m 'not slow and not gpu'
 - Before each commit: `ruff check --fix`, then `ruff format`, on the staged Python files under `src/` and `tests/`; `mypy` on all of `src/fouri` when a Python file under `src/` is staged; `pydoclint` on the staged Python files under `src/`.
 - Before each push: `pytest -m "not slow and not gpu"`.
 
-If a hook fixes or reformats the file the commit fails and leaves the change unstaged in the working tree. To commit with the changes, stage the edits and commit again. Each hook runs via `uv run --no-sync`, with the tool versions installed from `uv.lock`.
+If a hook fixes or reformats the file the commit fails and leaves the change unstaged in the working tree. To commit with the changes, stage the edits and commit again. Each hook except pydoclint runs via `uv run --no-sync`, with the tool versions installed from `uv.lock`; pydoclint runs via `uvx`, at the version given in `.pre-commit-config.yaml`.
 
 ## The Checks workflow, coverage and Codecov
 
@@ -46,7 +46,7 @@ uv sync --locked
 uv run ruff check src tests
 uv run ruff format --check src tests
 uv run mypy
-uv run pydoclint src/fouri
+uvx pydoclint@0.12.0 src/fouri
 uv run pytest -m "not gpu" -n 0 --tb=short
 ```
 
