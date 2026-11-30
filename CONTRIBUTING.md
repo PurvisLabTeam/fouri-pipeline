@@ -52,7 +52,7 @@ uv run pytest -m "not gpu" -n 0 --tb=short
 
 `uv sync --locked` fails when `uv.lock` does not match `pyproject.toml`. `ruff format --check` reports each unformatted file without changing the files. The test command includes the slow tests and runs the tests serially; the `gpu` tests do not run in CI.
 
-On Ubuntu the test command also measures the statement coverage of `fouri` (pytest-cov, `--cov=fouri`). The coverage table is printed in the log and appended to the job summary, and the XML report is uploaded to Codecov. No minimum coverage is set. The same table is printed locally by:
+On Ubuntu the test command also measures the statement coverage of `fouri` (pytest-cov, `--cov=fouri`). The coverage table is printed in the log and appended to the job summary, and the XML report is uploaded to Codecov. No minimum coverage is set. `.github/codecov.yml` sets the color range of the Codecov badge: red below 60 %, green from 80 %. The same table is printed locally by:
 
 ```bash
 uv run pytest -m 'not slow and not gpu' --cov=fouri
