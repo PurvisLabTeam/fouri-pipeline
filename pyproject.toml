@@ -42,6 +42,7 @@ dev = [
     "pydoclint>=0.12.0",
     "pyqt6-webengine==6.11.* ; sys_platform == 'linux'",
     "pytest>=9.2.0",
+    "pytest-cov>=7.1.0",
     "pytest-xdist>=3.8.0",
     "ruff>=0.17.3",
     "scipy-stubs>=1.18.1.1",
@@ -74,11 +75,10 @@ target-version = "py312"
 [tool.ruff.lint]
 select = ["E", "F", "I", "N", "UP", "B", "SIM", "RUF", "D", "C4", "T20"]
 extend-select = ["W505"]
-# A docstring is optional (module, package, class, function, method), but one that exists is checked.
-ignore = ["D100", "D101", "D102", "D103", "D104", "D105", "D106", "D107"]
+ignore = ["D107"]
 
 [tool.ruff.lint.per-file-ignores]
-"tests/**" = ["T20"]
+"tests/**" = ["T20", "D100", "D101", "D102", "D103", "D104", "D105", "D106"]
 
 [tool.ruff.lint.pydocstyle]
 convention = "numpy"
@@ -120,6 +120,25 @@ filterwarnings = [
 markers = [
     "gpu: needs a CUDA GPU",
     "slow: imports torch, Cellpose, PHATE or UMAP",
+]
+
+[tool.coverage.run]
+source = ["fouri"]
+omit = [
+    "src/fouri/app/pages/*",
+    "src/fouri/viewers/*",
+    "src/fouri/app/__init__.py",
+    "src/fouri/app/figures.py",
+    "src/fouri/app/plate.py",
+    "src/fouri/app/dialogs.py",
+    "src/fouri/app/theme.py",
+    "src/fouri/app/shell.py",
+    "src/fouri/app/editors.py",
+    "src/fouri/app/state.py",
+    "src/fouri/app/batch_figures.py",
+    "src/fouri/app/gate_figures.py",
+    "src/fouri/app/embedding_figures.py",
+    "src/fouri/plots.py",
 ]
 
 [project.scripts]

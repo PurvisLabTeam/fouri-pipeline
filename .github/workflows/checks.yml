@@ -26,4 +26,16 @@ jobs:
       - run: uv run ruff check src tests
       - run: uv run ruff format --check src tests
       - run: uv run mypy
-      - run: uv run pytest -m "not gpu" -n 0 --tb=short
+      - run: uv run pydoclint src/fouri
+      - if: runner.os != 'Linux'
+        run: uv run pytest -m "not gpu" -n 0 --tb=short
+      - if: runner.os == 'Linux'
+        run: uv run pytest -m "not gpu" -n 0 --tb=short --cov=fouri --cov-report=term --cov-report=markdown-append:$GITHUB_STEP_SUMMARY --cov-report=xml
+      - if: runner.os == 'Linux'
+        uses: codecov/codecov-action@v7
+        continue-on-error: true
+        with:
+          files: coverage.xml
+          disable_search: true
+          token: ${{ secrets.CODECOV_TOKEN }}
+          fail_ci_if_error: false
