@@ -4,21 +4,21 @@ Read with the root `CLAUDE.md` when a file under `src/fouri/app/` is read.
 
 ## Install, update and shortcuts
 
-Lab members install the app by the README's steps; there is no installer and no setup script. On Windows, Git for
-Windows must be installed first, by the user or IT; then, in PowerShell:
+Lab members install the app by the README's steps; there is no installer and no setup script. uv and git are
+installed first: the README's requirements name uv and link uv's documentation, with no command installing uv; Git for
+Windows is installed by the user or IT, the README naming git only before its Linux and macOS steps. On Windows, in
+PowerShell:
 
 ```powershell
-powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"   # then a new PowerShell window
 git clone https://github.com/PurvisLabTeam/fouri-pipeline "$env:LOCALAPPDATA\fouri-pipeline"
 cd "$env:LOCALAPPDATA\fouri-pipeline"
 uv sync
 uv run fouri-shortcuts
 ```
 
-On Linux and macOS, git must be installed first (on macOS: `xcode-select --install`):
+On Linux and macOS (git on macOS from `xcode-select --install`):
 
 ```bash
-curl -LsSf https://astral.sh/uv/install.sh | sh   # then a new terminal
 git clone https://github.com/PurvisLabTeam/fouri-pipeline ~/.local/share/fouri-pipeline
 cd ~/.local/share/fouri-pipeline
 uv sync

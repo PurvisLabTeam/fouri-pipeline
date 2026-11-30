@@ -1,108 +1,156 @@
-# 4i_pipeline
-Notebooks for running the Purvis lab 4i pipeline, from stitched ND2 images to per-cell data, AnnData and PHATE.
+# fouri-pipeline
 
-# Setup (once per computer)
-1. Install [uv](https://docs.astral.sh/uv/) and Git.
-2. Clone this repository, then in the repository folder run:
-   ```
-   uv sync
-   uv run nbstripout --install
-   git config filter.nbstripout.extrakeys metadata.language_info.version
-   ```
-   `uv sync` creates the `.venv` environment with Python 3.12 and every package the notebooks need
-   (Cellpose-SAM with the CUDA build of PyTorch on Windows, napari, scanpy, PHATE, delve, ...).
-   `nbstripout --install` makes git drop notebook outputs when you commit. The `git config` line also
-   drops the Python version a notebook records each time it runs, so running a notebook never shows it
-   as changed. Set up before that line was added? Run it once in your copy of the repository.
-3. Open the notebooks in VS Code (or `uv run jupyter lab`) and select the `.venv` kernel.
+[![Checks](https://github.com/PurvisLabTeam/fouri-pipeline/actions/workflows/checks.yml/badge.svg?branch=main)](https://github.com/PurvisLabTeam/fouri-pipeline/actions/workflows/checks.yml) [![codecov](https://codecov.io/gh/PurvisLabTeam/fouri-pipeline/branch/main/graph/badge.svg)](https://codecov.io/gh/PurvisLabTeam/fouri-pipeline)
 
-To pick up changes later: `git pull`, then `uv sync`.
+`fouri-pipeline` is the Purvis lab's image-analysis pipeline for iterative indirect immunofluorescence imaging (4i). The pipeline converts the stitched ND2 images to per-cell feature tables, an AnnData file and PHATE and UMAP embeddings. Every step can be started via a GUI app or a CLI command, and each step runs as a separate program.
 
-# Running an experiment
-1. Open `setup_experiment.ipynb` and load the experiment folder. The form reads the wells from `data/` and the
-   rounds from `info_exp.csv`; choose wells and conditions on the plate (or import a metadata CSV) and save.
-   This writes `experiment.json` into the experiment folder.
-2. In each pipeline notebook, set the `CONFIG` line at the top to that file, e.g.
-   ```python
-   CONFIG = r'Z:\PATH\TO\EXPERIMENT\experiment.json'
-   ```
-   Every folder and the well list come from the config; nothing else needs editing.
-3. Run the notebooks in order: 00, 01, 02, 03 (only when an alignment is wrong), 06, 07, 08. There is no 04 any more,
-   and 05 is not used in this version.
+## Requirements
 
-Running 00, 01, 02 or 06 again only does what is missing: wells and rounds that already have their output are skipped,
-so a run that stopped carries on where it left off. To redo them, set `overwrite = True` in that notebook, for example
-after changing one of its settings. 06 does not notice changes made earlier in the pipeline: after segmenting again in
-01 or fixing an alignment in 03, run 06 with `overwrite = True`. In 02, `overwrite = True` also replaces the rounds you
-fixed by hand in 03.
+- **OS:** Windows, macOS, or Linux.
+- **GPU:** A CUDA GPU is optional, but segmentation steps will need a manual override to run on CPU and will take significantly longer.
+- **Environment:** [Astral uv](https://docs.astral.sh/uv/) is required to sync the environment for this package.
 
-## Experiment folder layout
+## Install
+
+The commands below can be used to install the app and do not need admin privileges.
+
+### Windows
+
+In PowerShell:
+
+```powershell
+git clone https://github.com/PurvisLabTeam/fouri-pipeline "$env:LOCALAPPDATA\fouri-pipeline"
+cd "$env:LOCALAPPDATA\fouri-pipeline"
+uv sync
+uv run fouri-shortcuts
 ```
-<experiment folder>/
-    experiment.json      written by setup_experiment.ipynb
-    info_exp.csv         optical configuration -> channel names, one row per round
-    data/                one subfolder per round (Round_<name>_...) with Well<W>_Channel...nd2 files
-    output_df/ output_images/ segmented/ cell_data/                          created by the notebooks
-    fullest_df.csv  standard_adata.h5ad  standard_adata_sub.h5ad             created by 07
+
+### Linux and macOS
+
+Git must be installed first. Then, in a terminal:
+
+```bash
+git clone https://github.com/PurvisLabTeam/fouri-pipeline ~/.local/share/fouri-pipeline
+cd ~/.local/share/fouri-pipeline
+uv sync
+uv run fouri-shortcuts
 ```
-If the raw data or the info file live somewhere else, set *data folder* / *info file* in the form
-(stored as `paths` in `experiment.json`, relative to the experiment folder or as a full path).
 
-Every round is aligned onto the first round in `info_exp.csv`, and cells are outlined on it. To use
-another round, add `"anchor_round": 1` to `experiment.json` by hand (counting from 0, so 1 is the second
-round). Notebooks 02, 03 and 06 all read it, and the form keeps it when it saves.
+`uv sync` creates the Python environment of the app inside the clone. `uv run fouri-shortcuts` creates the program's shortcuts:
 
-## Metadata CSV
-One row per well; only `well` is required (`B2` and `B02` both work):
+| System  | Shortcuts                                                           |
+|---------|---------------------------------------------------------------------|
+| Windows | `4i Pipeline` in the Start menu and on the Desktop                  |
+| Linux   | `4i Pipeline` in the applications menu and on the Desktop           |
+| macOS   | `4i Pipeline.app` in `~/Applications` and a link on the Desktop     |
+
+## Update
+
+In the clone's directory (`$env:LOCALAPPDATA\fouri-pipeline` on Windows, `~/.local/share/fouri-pipeline` on Linux and macOS), run `git pull`, then `uv sync`. The app does not check for updates. Running `uv run fouri-shortcuts` again replaces the shortcuts.
+
+## Starting the app
+
+Open the 4i Pipeline shortcut, or run `uv run fouri-pipeline` in the clone's directory.
+
+## The results directory
+
+Each experiment has one results directory, the directory holding `experiment.json`:
+
+```
+<results directory>/
+    experiment.json        written by the Experiment page; experiment.json.bak is the previous version
+    info_exp.csv           the signal of each channel in each round
+    data/                  one directory per round (Round_<name>_...) holding the Well<W>_....nd2 files
+    output_df/             round tables and transforms
+    output_images/         one TIFF per channel of each round
+    segmented/             segmentation masks
+    masks/                 artifact masks
+    cell_data/             one table of measurements per well
+    exports/               files written by the Export page
+    fullest_df.csv  standard_adata.h5ad  standard_adata_sub.h5ad
+    run_record.jsonl       one record per step run
+```
+
+`info_exp.csv` and `data/` are the inputs; the steps create all other directories and files.
+
+`info_exp.csv` has one row per 4i round. The first column is the round name. Every other column is named after an optical configuration of the ND2 files, and each cell holds the signal (antibody or stain) imaged with that configuration in that round, empty when unused:
+
+```
+round,DAPI,FITC,Cy3,Cy5
+R0,DNA,pRB,RB,
+R1,DNA,p21,cMyc,CyclinD1
+```
+
+Every channel of an ND2 file requires a column. Every round requires exactly one channel holding the alignment signal (`DNA` by default), and a round may not name the same signal twice. The round directory in `data/` is found by `Round_<name>_` in the directory name, and the ND2 file of a well by `Well<W>_` in the file name. For example:
+
+```
+data/
+    Round_R0_DNA_pRB_RB_CDK2/
+        WellB02_ChannelDAPI_4i,AF488,AF568,AF647_Seq0036.nd2
+    Round_R1_DNA_CDK4_E2F1_CyclinA2/
+        WellB02_ChannelDAPI_4i,AF488,AF568,AF647_Seq0036.nd2
+```
+
+An ND2 directory or an `info_exp.csv` stored outside the results directory is set on the Experiment page.
+
+## Workflow
+
+The pages in the app's navigation follow the order of an experiment:
+
+1. **Experiment**: create the experiment with New experiment, which writes `experiment.json` in the results directory; then set the wells, their metadata, the condition columns, the sample IDs, the anchor round and the derived features.
+2. **Run**: Convert images, Segment nuclei, Align rounds and Find artifacts, on the wells chosen. **Status** shows the progress of each step in each well.
+3. **Review in napari**: check and correct the segmentation masks in the Segmentation editor and the alignment in the Alignment editor, and paint artifact masks in the Artifacts editor.
+4. **Run**: Measure cells, then Build cell table.
+5. **Explore**, **Filters** and **Labels & gates**: plot the cells and define filters and labels; run Build cell table again to apply the filters and labels switched on.
+6. **Batch effects**: compare the variance explained by batch and save a ComBat set-up; run the Batch effects step to apply the correction.
+7. **Embedding**: set up the PHATE and UMAP runs; run the Embedding step to compute the embeddings.
+8. **Export**: write the included cells to an AnnData file (`.h5ad`) or a CSV.
+
+On **Models**, Fine-tune trains a copy of Cellpose-SAM on the regions corrected in the Segmentation editor, for use under Segment nuclei's Model setting. **History** lists every run of the experiment.
+
+## Running a step again
+
+- Convert images, Segment nuclei, Align rounds, Find artifacts and Measure cells fill in the missing outputs. A stopped run resumes at the missing outputs, and rounds added at the end of `info_exp.csv` are processed without repeating the earlier rounds.
+- Overwrite on a step card repeats the step on the wells chosen and replaces the outputs.
+- Manual work is kept. Segment nuclei does not replace a round saved in the Segmentation editor, and Find artifacts does not replace a round saved in the Artifacts editor, whether Overwrite is on or off. Align rounds keeps a manual alignment unless Overwrite is on.
+- Build cell table and Batch effects replace their outputs in every run. Build cell table removes the corrected z-scores: run Batch effects after each Build cell table, and Embedding with Overwrite on to draw a new subsample.
+- When `info_exp.csv` changes for rounds already converted (a round renamed, moved, removed or given other channels or signals), Convert images rejects the well. The Run page shows a question naming the changed rounds, the manually edited rounds and the outputs to delete; Delete and reconvert deletes the outputs and converts the well again.
+
+## The files a run writes
+
+`{well}` is the well name (`B02`) and `{NNN}` the round's position in `info_exp.csv`, counted from `000`.
+
+| Step                             | Files                                                                         |
+|----------------------------------|-------------------------------------------------------------------------------|
+| Convert images                   | `output_df/round_table_{well}.csv`, `output_images/{well}/Round_{round_name}_well{well}_{signal}.tif` |
+| Segment nuclei, Segmentation     | `segmented/{well}/labels_{well}_round_{NNN}.tif`; `cellpose_original/` beside the masks holds the masks before manual edits |
+| Align rounds, Alignment          | `output_df/tmat_{well}.npy`                                                   |
+| Find artifacts, Artifacts        | `masks/{well}/masks_{well}_round_{NNN}.npz` and `masks_{well}_round_{NNN}.json` |
+| Measure cells                    | `cell_data/cell_data_{well}_df.csv`                                           |
+| Build cell table                 | `fullest_df.csv`, `standard_adata.h5ad`                                       |
+| Batch effects                    | `layers["combat"]` and `.uns["batch_effects"]` in `standard_adata.h5ad`       |
+| Embedding                        | `standard_adata_sub.h5ad`                                                     |
+| Export                           | `exports/<name>.h5ad` or `exports/<name>.csv`                                 |
+| Every step                       | a started and an ended line in `run_record.jsonl`                             |
+
+For analysis:
+
+- `fullest_df.csv` holds one row per cell not covered by an artifact mask: the measurements in their own units, the derived features, the metadata of the well, `included` (false for a cell excluded by a filter) and one column per label.
+- `standard_adata.h5ad` holds the same cells. `.X` holds the z-scores, computed with the mean and SD of the included cells; `.obs` the well, the metadata, `included`, the labels and the position of each cell; `.var` the round, signal and measure of each feature; `layers["combat"]` the ComBat-corrected z-scores after Batch effects.
+- `standard_adata_sub.h5ad` holds the subsample with every measurement, each embedding in `.obsm` and the settings of each embedding in `.uns["embeddings"]`.
+- `exports/` holds the files of the Export page: the included cells only, with the features and values chosen.
+
+## The metadata CSV
+
+The wells' metadata can be filled in outside the app. Export CSV, on the Experiment page's Wells and metadata card, writes `well_metadata.csv` in the results directory with the included wells; Import CSV loads a CSV. The CSV has one row per well:
+
 ```
 well,treatment,dose,treatment_time,sample_ID
 B02,control,0,96h,
 B03,abema_fulv,100nM,96h,
 ```
-- `sample_ID` is optional: wells with the same treatment, dose and treatment_time get the same ID, numbered in
-  plate order. Extra columns (e.g. `replicate`, `cell_line`) are kept and end up in `adata.obs`; tick them in the
-  form if they define a condition.
-- *Export CSV template* in the form writes a CSV listing the wells with data, ready to fill in with Excel.
 
-# Expected outputs
-The pipeline takes images from the Purvis lab Photon microscope system and outputs a .csv file for each well.
-These contain feature data for each round of imaging and are used for downstream analysis.
-
-# Notebook Descriptions
-`setup_experiment` creates or edits the experiment's `experiment.json` (wells, conditions, derived features).
-
-Notebook 00 converts the ND2 files into one TIFF per channel in `output_images`, all cut to the same size and keeping the
-microscope's pixel size, wavelengths and exposure, and saves a table per well listing every round and channel. Its one
-setting, `align_signal` (default `DNA`), names the channel used to align the rounds. It needs 0.3 to 0.9 GB of disk per well.
-
-Notebook 01 performs the segmentation with Cellpose-SAM on the GPU. It stops with an error if no GPU is available, unless
-`allow_cpu` is set to `True` (about 20 minutes per image instead of 1). Experiments run through an older version of 00 need 00
-run again before 01.
-
-Notebook 02 uses the segmentation masks to determine the transformation required to align all channels of the images.
-Its last cells (optional) open the alignment viewer to check the result.
-
-Notebook 03 opens the alignment viewer: step through the wells and rounds to check the alignment, and fix a round by
-clicking the same cells in the anchor round and in that round, then pressing Fit and Save. It also works before 02 has
-run, to align rounds entirely by hand. Rounds nobody has aligned are marked as such, and 06 won't measure a well until
-all its rounds are aligned.
-
-There is no notebook 04 any more: instead of saving aligned copies of every image, 06 moves each cell's outline into
-every round.
-
-Notebook 05 (masking debris by hand) is not used in this version: its masks never removed cells from the analysis, and it
-needs 04's aligned images. Masking comes back with automatic artifact detection, which will remove the cells it covers.
-
-Notebook 06 outlines each nucleus and a cytoplasmic ring around it on the anchor round, moves those outlines into every
-round with the transforms from 02 or 03, and measures every channel on 00's images. It saves one CSV per well in
-`cell_data` (shape, nucleus and ring means, total nuclear protein, nucleus/cytoplasm ratios). Its settings `ring_width`
-and `ring_gap` (6 and 1) set the ring; use the same values for experiments you want to compare. Its numbers differ
-slightly from versions before November 2026, so don't combine older and newer cell data in 07.
-
-Notebook 07 combines the wells into one table with each well's metadata, adds the derived features from the config
-(e.g. pRB/RB ratio), optionally labels cells pRB high/low, z-scores the features and writes `standard_adata.h5ad`
-plus a kernel-herding subsample `standard_adata_sub.h5ad`.
-
-Notebook 08 ranks features with delve's Laplacian score, computes a 3D PHATE embedding and exports plots to PowerPoint.
-
-The shared code (config loading, the setup form, file helpers, cytoplasmic rings) is the `fouri` package in `src/fouri/`.
+- `well` is the only required column; `B2` and `B02` are both accepted.
+- `sample_ID` is optional, a whole number above 0. At Save, each well with a blank sample ID receives the ID of the wells with the same condition, or a new ID.
+- Extra columns (for example `replicate` or `cell_line`) are kept as metadata columns and reach `.obs`. Tick Condition for a column defining a condition.
+- Import CSV includes the wells listed and replaces the values of the CSV's columns for those wells; the other wells and columns are unchanged.

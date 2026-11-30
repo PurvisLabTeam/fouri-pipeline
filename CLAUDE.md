@@ -30,6 +30,7 @@ uv sync                        # create/update .venv (Python 3.12, locked by uv.
 uv run ruff check src tests    # lint src/fouri and the tests
 uv run ruff format src tests   # format them
 uv run mypy                    # type-check src/fouri
+uv run pydoclint src/fouri     # check the docstrings of src/fouri against the signatures
 uv run pytest -m 'not slow and not gpu'  # the quick tests; -m slow for the ones importing torch or UMAP
 uv run pre-commit install      # once per clone: install the commit and push hooks of .pre-commit-config.yaml
 
@@ -61,16 +62,21 @@ the run, and exits with the step's code.
 
 `.github/workflows/checks.yml`, the workflow `Checks`, runs on every pull request and every push to `main`, on Ubuntu,
 Windows and macOS with `fail-fast` off and uv's cache off: `uv sync --locked`, `uv run ruff check src tests`,
-`uv run ruff format --check src tests`, `uv run mypy` and `uv run pytest -m "not gpu" -n 0 --tb=short`. On Ubuntu
-only, a step before `uv sync --locked` installs `libgl1`, `libegl1`, `libxkbcommon-x11-0` and `libdbus-1-3` with
-`apt-get`, for Qt.
+`uv run ruff format --check src tests`, `uv run mypy`, `uv run pydoclint src/fouri` and
+`uv run pytest -m "not gpu" -n 0 --tb=short`. On Ubuntu only, a step before `uv sync --locked` installs `libgl1`,
+`libegl1`, `libxkbcommon-x11-0` and `libdbus-1-3` with `apt-get`, for Qt; the test step adds `--cov=fouri` with a
+terminal report, a Markdown report appended to the job summary and `coverage.xml`; and a last step uploads
+`coverage.xml` to Codecov with `codecov/codecov-action@v7` and the `CODECOV_TOKEN` secret, a failed upload not failing
+the job. No coverage minimum is set. `[tool.coverage.run]` in `pyproject.toml` names `fouri` as the source and omits
+the app's pages, the napari editors, the app's support and figure modules and `plots.py`; code run in a spawned worker
+or in a step started as a separate program counts as not covered.
 
 `.pre-commit-config.yaml` defines two git hooks, installed by `uv run pre-commit install` once per clone; a lab
 member's clone, never set up with that command, has no hooks. Before each commit, `ruff check --fix` and then
-`ruff format` run on the staged Python files under `src/` and `tests/`, and `mypy`, given no file names, runs when a
-Python file under `src/` is staged. Before each push, `pytest -m "not slow and not gpu"` runs. A hook fixing or
+`ruff format` run on the staged Python files under `src/` and `tests/`, `mypy`, given no file names, runs when a
+Python file under `src/` is staged, and `pydoclint` runs on the staged Python files under `src/`. Before each push, `pytest -m "not slow and not gpu"` runs. A hook fixing or
 reformatting a file stops the commit and leaves the change unstaged in the working tree, to be reviewed, staged and
-committed again; no hook stages a file. Each hook calls `uv run --no-sync`, so ruff, mypy and pytest are the
+committed again; no hook stages a file. Each hook calls `uv run --no-sync`, so ruff, mypy, pydoclint and pytest are the
 versions installed from `uv.lock`, and no hook changes the environment or `uv.lock`. While the hooks run, pre-commit
 sets every unstaged edit to a tracked file aside and restores the edits afterwards, so commits, pushes and hand runs
 of the hooks are made only while other sessions working in the same tree wait at a commit point; mypy and the tests
@@ -83,7 +89,8 @@ needs a CUDA GPU. The napari tests (`tests/test_viewers.py`) open a hidden napar
 platform. Their fixture replaces napari's OpenGL queries (`get_max_texture_sizes`, `get_gl_extensions`) with fixed
 values; the tests need no OpenGL context and no display. Under PyQt6 an exception escaping a Qt
 callback aborts the test process, so such a test calls the editor's handler directly. ruff and mypy are configured in `pyproject.toml`: ruff uses foursight's rule
-families, with docstrings optional but checked when present; mypy checks `src/fouri` in strict mode, a call into a
+families, the missing-docstring rules D100 to D106 applied to `src/fouri`, D107 ignored and `tests/` exempt from
+D100 to D106; mypy checks `src/fouri` in strict mode, a call into a
 library function without type information carrying `# type: ignore[no-untyped-call]`, and skips the libraries named
 in the override in `pyproject.toml`, which ship no type information. `fouri` is installed editable, so changes under
 `src/fouri/` apply at the next step run, each step running as its own program, and at the next start of the app.
@@ -362,9 +369,9 @@ does, the embedding keys (`run_key`) and the `app.embedding` format are in `.cla
 
 ## Writing for this repo
 
-- During the refactor (the `fouri-refactor` branch) the step-by-step browser guide
-  (`docs/pipeline_guide.html`, still on main) is removed and `README.md` is not updated per change: both
-  are rewritten once at the end, before the merge into main.
+- `README.md` is written for lab members and `CONTRIBUTING.md` for developers; a change that alters what either file
+  states updates that file in the same commit. The step-by-step browser guide (`docs/pipeline_guide.html`, still on
+  main) is removed on `fouri-refactor`; a tutorial with screenshots replaces the guide in a later release.
 - The steps' code is in `fouri`: Convert images in `fouri/preprocess.py`, Segment nuclei in `segment.py`, Align
   rounds in `align.py`, Measure cells in `measure.py`, Build cell table's AnnData in `adata.py` and Embedding in
   `embedding.py`; figures go in `plots.py` (plotly). Torch, Cellpose, PHATE and UMAP
