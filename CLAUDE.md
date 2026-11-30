@@ -19,6 +19,7 @@ uv run jupyter lab             # or VS Code with the .venv kernel
 uv run ruff check              # lint src/fouri and the notebooks
 uv run ruff format             # format them
 uv run mypy                    # type-check src/fouri
+uv run pytest -m 'not slow and not gpu'  # the quick tests; -m slow for the ones importing torch or UMAP
 
 # run one notebook top to bottom without touching the file in the repo
 uv run jupyter nbconvert --to notebook --execute --output-dir /tmp/nbrun 06_calculate_cell_properties.ipynb
@@ -27,7 +28,10 @@ uv run jupyter nbconvert --to notebook --execute --output-dir /tmp/nbrun 06_calc
 uv run python -m fouri.run measure --config ~/data/4i_local_test/experiment.json --wells B02 --settings '{"overwrite": true}'
 ```
 
-There is no test suite yet. ruff and mypy are configured in `pyproject.toml`: ruff uses foursight's rule
+Tests are pytest under `tests/`, on a made-up three-well experiment (`tests/builders.py` writes what each
+step would have, `tests/conftest.py` the fixture); they cover only mistakes that would lose or miscount data
+without anyone noticing. `slow` marks a test that imports torch, Cellpose, PHATE or UMAP, `gpu` one that
+needs a CUDA GPU. ruff and mypy are configured in `pyproject.toml`: ruff uses foursight's rule
 families, with docstrings optional but checked when present, and lets notebooks import after their
 `CONFIG` cell; mypy checks `src/fouri` (not strict) and skips pystackreg, cellpose, ipywidgets and napari,
 which ship no type information. `fouri` is installed editable, so changes under `src/fouri/` apply after a
@@ -43,18 +47,26 @@ cells (one cutoff or two) meant to be run one or the other, so a top-to-bottom r
 
 Each notebook's first code cell is `CONFIG = r'...experiment.json'` followed by
 `exp = load_config(CONFIG)`; every folder and the well list come from `exp` (`fouri.config.Experiment`).
-`setup_experiment.ipynb` calls `fouri.setup_form` (an ipywidgets plate form), which writes the file
-through `save_config` and keeps the previous version as `experiment.json.bak`.
+`setup_experiment.ipynb` calls `fouri.setup_form` (an ipywidgets plate form), and the app's Experiment page
+saves its paths and anchor round; both write the file through `save_config`, which keeps the previous version
+as `experiment.json.bak`.
 
 - `base_dir` is `mac_base_dir` on non-Windows if set, else `base_dir`, else the folder holding the config.
 - Folder names are `DEFAULT_PATHS` in `config.py`; each can be overridden in the config's `paths`
   (relative to `base_dir` or absolute). A new folder needs an entry there and a property on `Experiment`.
+- The app's Experiment page (`config_to_save` in `fouri/app/pages/experiment.py`) writes the results folder
+  to the key it is read from on that PC (`mac_base_dir` on non-Windows if set, else `base_dir`), left out
+  only when the same folder would be read without it (the folder holding the config, with no other key to
+  take over: on non-Windows `mac_base_dir` stays while `base_dir` is set), and the ND2 folder and info_exp.csv as
+  `paths.data`/`paths.info_file`, each left out when its box is empty or it is base_dir's own `data` or
+  `info_exp.csv`, relative to `base_dir` when inside it, in full otherwise. A path typed without a drive or
+  root is read as relative to the results folder.
 - The format stays readable as Lauryn's older `project_config` files (`experiment_key`, `base_dir`,
   `mac_base_dir`, `well_list`, `well_metadata`); `Experiment.__getitem__`/`.get` exist for code written
   against that dict. New fields must be optional.
 - Optional `anchor_round`: the round every other round is aligned onto, counted from 0 like `round_index`;
-  default 0, the first round in `info_exp.csv`. It is not in the setup form, which keeps any key it does
-  not manage when it saves.
+  default 0, the first round in `info_exp.csv`. The app's Experiment page sets it and always writes it, 0
+  included. It is not in the setup form, which keeps any key it does not manage when it saves.
 - Wells are always zero-padded (`B02`), normalized by `metadata.normalize_well`, sorted by `plate_sort_key`.
 - Committed notebooks keep the placeholder `CONFIG = r'Z:\PATH\TO\EXPERIMENT\experiment.json'`; do not
   commit a local path.
@@ -77,7 +89,10 @@ the writing and the reading side, so change them together.
 | 08 | `standard_adata_sub.h5ad` in `base_dir`: the subsample with every measurement, each embedding in `.obsm` and the settings that made it in `.uns["embeddings"]`. Rerunning the subsample replaces the file and its embeddings | — |
 
 `NNN` is the 0-based `round_index`, zero-padded to 3 digits. A step run through `python -m fouri.run` (the app)
-also adds a "started" and an "ended" line to `run_record.jsonl` in `base_dir` (`io.run_record_path`).
+also adds a "started" and an "ended" line to `run_record.jsonl` in `base_dir` (`io.run_record_path`). The app's
+Run page starts its steps that way one after another (`fouri.app.runner.Run`), each step's progress file, stop file
+and printed output in `fouri-app/<run id>/` under the system's temporary folder; the run id, also in the run record,
+is the run's start time in ISO's compact form, `20261109T173005`.
 
 File names live in `fouri/io.py` (`round_table_path`, `tmat_path`, `cell_data_path`, `label_paths`,
 `label_path`, `fullest_df_path`, `adata_path`, `adata_sub_path`, `run_record_path`), with the functions that read and write those
@@ -104,19 +119,26 @@ at the end of `info_exp.csv` are processed without redoing the earlier ones:
   lists only the first of them, `convert_well` writes just the new rounds' TIFFs and saves the full table. If a
   new round's images are smaller, the crop shrinks: every round is written again and the well's labels in
   `segmented` are cut to the new size. The crop only trims the bottom and right edges, so outlines and saved
-  transforms keep their positions (within 0.04 px on B02). 00 stops if rounds were inserted, removed, renamed
-  or reordered, since later steps store their results by round number.
+  transforms keep their positions (within 0.04 px on B02). 00 refuses a well whose rounds were inserted,
+  removed, renamed or reordered, since later steps store their results by round number.
 - 01 skips a round whose labels exist.
 - 02 skips a round whose matrix isn't NaN, so rounds fixed in 03 are kept; a saved file with fewer rounds keeps
-  them and aligns only the new ones. It stops if a saved file has more rounds than the well, or a non-identity
-  matrix at `anchor_round` (the anchor changed).
+  them and aligns only the new ones. It refuses a well whose label images don't match its rounds, that has no
+  label image for `anchor_round`, or whose saved file has more rounds than the well or a non-identity matrix at
+  `anchor_round` (the anchor changed); the checks run in that order and a well gets the first one's message.
+- A refused well is a failed well: it is left out of the work and passed to `check_results` with the others, so
+  the other wells still run and the step ends failed naming it.
 - 06 skips a well whose CSV has a `{prefix}_nuc_mean` column for every channel in its round table; a well
   missing some measures all its rounds again.
 
 Nothing tracks what an output was made from, so after a fix in 03 or a new 01 run, 06 needs `overwrite=True`.
 The checks run in the main process before work is handed out; `report.say_skipped` prints what was skipped.
-`io.write_tiff` writes to a `.partial` name and renames, so a stopped run never leaves a half-written TIFF that
-would count as done. `fouri.status` (`step_status` per well, `experiment_status` for 07 and 08) applies the same
+Every output a step writes goes through `io.written_whole`: it is written to its own name plus `.partial`
+(`cell_data_B02_df.csv.partial`), renamed over the output when the write ends cleanly, and removed when it doesn't
+(an error or Ctrl+C), so a stopped run never leaves a half-written file that would count as done and an earlier
+file stays as it was. Readers match exact names or the `.tif` suffix, so a `.partial` left by a killed process is
+never read. `save_transforms` hands `numpy.save` an open file, since it adds `.npy` to any other name.
+`fouri.status` (`step_status` per well, `experiment_status` for 07 and 08) applies the same
 rules, read from disk, for the app's Status page; change it with a step's skip rule. Every step takes
 `wells=` (checked and put in plate order by `Experiment.pick_wells`); `None` means every well.
 
@@ -228,8 +250,16 @@ rules, read from disk, for the app's Status page; change it with a step's skip r
   the reason in the prompt. 03 no longer uses Affinder, whose 0.5.0 calls `viewer._canvas_size`, removed in
   napari 0.9.
 - Work run side by side: `fouri.parallel.parallel_map(function, items, …)` runs a top-level function (or a
-  `functools.partial` of one) over items in spawned processes with a progress bar, results in order; 00, 02
-  and 06 use it. `fouri.worker_count()` picks how many at once on the current PC (memory at
+  `functools.partial` of one) over items in spawned processes with a progress bar. It returns, in item order,
+  each item's result, a `Failed` (its name and the error) when its job raised, or a `Dropped` when a stop left
+  it unstarted: on `report.Stopped` from the bar, jobs not yet taken are cancelled and running ones finish; a
+  worker killed outright fails every unfinished item. Each caller saves what finished, then calls
+  `check_results`, which says each failure and raises `report.Stopped` if anything was dropped, else
+  `report.StepFailed` naming the failed items (wells, or embedding keys), which `fouri.run` records. Its
+  message gives each item's reasons in brackets, the first sentence of each distinct error, because the Run
+  page shows only that line in red.
+  00, 02, 06 and `embed_grid` use it; `segment_wells`, which has no pool, carries on past a failed well the
+  same way. `fouri.worker_count()` picks how many at once on the current PC (memory at
   8 GB per process, and cores, never more than the items) and prints why; an empty list returns `[]`
   without starting any. Worker processes start with `spawn` on every platform,
   so a run on Linux behaves like the Windows lab PCs; a worker is handed file paths, not arrays, and
