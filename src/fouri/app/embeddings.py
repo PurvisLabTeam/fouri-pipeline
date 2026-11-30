@@ -3,22 +3,23 @@ from __future__ import annotations
 import contextlib
 import copy
 import io
-import json
 import math
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
 import anndata as ad
-import numpy as np
+import h5py
 import pandas as pd
-import plotly.graph_objects as go
+from anndata.io import read_elem
 
+from fouri.adata import is_current_subsample
 from fouri.app.cells import CONDITION_JOIN
-from fouri.app.state import open_experiment
-from fouri.config import Experiment, save_config
+from fouri.app.state import save_app_value
+from fouri.config import Experiment
 from fouri.embedding import EMBED_MEM_PER_WORKER, Method, Run
 from fouri.embedding_setup import _whole
+from fouri.io import adata_path
 from fouri.metadata import natural_key, plate_sort_key
 from fouri.parallel import worker_count
 
@@ -26,7 +27,6 @@ RECORDS = "embeddings"
 SUBSAMPLE = "subsample"
 ORIGINAL, COMBAT = "original", "combat"
 VALUES_NAMES = {ORIGINAL: "Original", COMBAT: "ComBat-corrected"}
-SHORTEST, LONGEST = 0.2, 3.0
 
 OLD_08 = [
     "R0_DNA_total_nuc_protein",
@@ -165,12 +165,7 @@ def time_text(seconds: float) -> str:
 
 
 def save_setup(exp: Experiment, setup: Mapping[str, Any]) -> Experiment:
-    with open(exp.config_path, encoding="utf-8") as file:
-        config = json.load(file)
-    app = config.get("app")
-    config["app"] = {**(app if isinstance(app, dict) else {}), "embedding": copy.deepcopy(dict(setup))}
-    save_config(config, exp.config_path)
-    return open_experiment(exp.config_path)
+    return save_app_value(exp, "embedding", copy.deepcopy(dict(setup)))
 
 
 def _blank(value: object) -> bool:
@@ -203,6 +198,16 @@ def sample_names(cells: pd.DataFrame, exp: Experiment) -> dict[int, str]:
         condition = CONDITION_JOIN.join(str(meta[c]).strip() for c in columns if not _blank(meta.get(c)))
         names[sample] = f"{sample}: {condition}" if condition else str(sample)
     return names
+
+
+def subsample_is_current(exp: Experiment, subsample: ad.AnnData) -> bool:
+    table_uns: dict[str, Any] = {}
+    path = adata_path(exp)
+    if path.is_file():
+        with h5py.File(path, "r") as file:
+            if "uns/cell_table" in file:
+                table_uns["cell_table"] = read_elem(file["uns/cell_table"])
+    return is_current_subsample(table_uns, subsample.uns)
 
 
 def embedding_keys(adata: ad.AnnData) -> list[str]:
@@ -249,22 +254,3 @@ def record_rows(adata: ad.AnnData, key: str) -> list[tuple[str, str]]:
         ("Features used", _joined(f"{feature} {float(score):.3f}" for feature, score in used)),
     ]
     return rows
-
-
-def _kept(value: float) -> float:
-    return min(max(float(value), SHORTEST), LONGEST)
-
-
-def box_shape(fig: go.Figure, x: float, y: float, z: float) -> go.Figure:
-    fig.update_layout(scene_aspectmode="manual", scene_aspectratio={"x": _kept(x), "y": _kept(y), "z": _kept(z)})
-    return fig
-
-
-def data_proportions(adata: ad.AnnData, key: str) -> tuple[float, float, float]:
-    coords = np.asarray(adata.obsm[key], dtype=np.float64)
-    spread = np.nanmax(coords, axis=0) - np.nanmin(coords, axis=0)
-    longest = float(spread.max())
-    if not longest > 0:
-        return (1.0, 1.0, 1.0)
-    x, y, z = (_kept(length / longest) for length in spread[:3])
-    return (x, y, z)

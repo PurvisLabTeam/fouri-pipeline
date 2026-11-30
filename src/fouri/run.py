@@ -26,6 +26,7 @@ import subprocess
 import sys
 import time
 import traceback
+from collections import Counter
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Any, Literal
@@ -34,10 +35,13 @@ import yaml
 from omegaconf import DictConfig, OmegaConf
 
 from fouri import report
+from fouri.adata import check_subsample
 from fouri.config import Experiment, load_config
-from fouri.io import adata_sub_path, run_record_path
+from fouri.io import adata_path, adata_sub_path, run_record_path
 from fouri.parallel import error_in_words
-from fouri.status import WELL_STEPS, Step
+from fouri.preprocess import changed_wells
+from fouri.report import say
+from fouri.status import WELL_STEPS, Step, measured_wells
 
 STEP_NAMES = {
     Step.CONVERT: "Convert images",
@@ -54,15 +58,64 @@ STEP_NAMES = {
 EXIT_CODES = {"done": 0, "failed": 1, "stopped": 3}
 
 
+def reconvert(config: str | Path, wells: Sequence[str] | None, *, dry_run: bool, force: bool) -> int:
+    """@TODO."""
+    exp = load_config(Path(config), announce=False)
+    changed = changed_wells(exp, wells)
+    if changed == []:
+        say("No well's rounds have changed in info_exp.csv.")
+        return 0
+    if force:
+        outcome = run_step(
+            Step.CONVERT, config, wells=[well.well for well in changed], settings={"reconvert_changed": True}
+        )
+        return EXIT_CODES[outcome]
+    for well in changed:
+        say(
+            f"{well.well} ({', '.join(well.rounds)} changed): "
+            f"{', '.join(f'{o.parent.name}/{o.name}' for o in well.outputs)}"
+        )
+    if dry_run:
+        return 0
+
+    say("Nothing deleted. Run again with --force to delete these and convert the well(s) again.")
+    return 2
+
+
 def build_cell_table(exp: Experiment, filters: Sequence[str] = (), labels: Sequence[str] = ()) -> None:
     """Combine the wells' cell data, add derived features, save fullest_df.csv and the AnnData."""
+    given_counts = Counter(labels)
+    duplicated_labels = sorted(label for label, count in given_counts.items() if count > 1)
+    if duplicated_labels:
+        raise ValueError(f"The following given label(s), appear multiple times: {', '.join(duplicated_labels)}.")
+
     from fouri.adata import build_adata
     from fouri.artifacts import remove_covered
-    from fouri.features import add_derived_features, build_fullest_df
+    from fouri.features import add_derived_features, build_fullest_df, measured_columns
     from fouri.filters import apply_filters, named_filters
     from fouri.labels import apply_labels, named_labels
 
-    table = add_derived_features(build_fullest_df(exp), exp.derived_features)
+    measured = set(measured_columns(exp))
+    clashed_names = [
+        feature["name"]
+        for feature in exp.derived_features
+        if feature["name"].endswith("_covered") or feature["name"] in measured
+    ]
+    if clashed_names:
+        raise ValueError(
+            f"Invalid derived feature names found: {', '.join(clashed_names)}. "
+            "Please use derived feature names that do not end in '_covered' and that don't clash with existing ones."
+        )
+    wells_measured, wells_unmeasured = measured_wells(exp)
+    if not wells_measured:
+        raise ValueError("Cannot build cell table; no well has been measured yet. Run measure cells first.")
+    if wells_unmeasured:
+        say(
+            f"Building cell table from {len(wells_measured)} of {len(exp.well_list)} wells. "
+            f"The following wells have not been measured yet: {', '.join(wells_unmeasured)}."
+        )
+
+    table = add_derived_features(build_fullest_df(exp, wells_measured), exp.derived_features)
     initial_count = len(table)
     table, dropped_count = remove_covered(table)
     filter_rules = named_filters(exp, filters)
@@ -113,11 +166,16 @@ def make_embeddings(
     Each run is ``{"method": "PHATE", "dims": 3, "top_n": 10, "settings": {"knn": 80}}``.
     Subsampling again replaces the subsample file and the embeddings in it.
     """
+    import anndata as ad
+
     from fouri.embedding import Method, Run, embed_grid, subsample
 
     if overwrite or not adata_sub_path(exp).exists():
         subsample(exp, cells_per_sample=cells_per_sample, seed=subsample_seed)
     else:
+        table_uns = ad.read_h5ad(adata_path(exp)).uns
+        subsample_uns = ad.read_h5ad(adata_sub_path(exp)).uns
+        check_subsample(table_uns, subsample_uns)
         report.say("Using the existing subsample. To subsample again, use overwrite=True")
     grid = [
         Run(Method(run["method"]), int(run["dims"]), int(run["top_n"]), dict(run.get("settings", {}))) for run in runs
@@ -176,6 +234,39 @@ def check_settings(step: Step, settings: Mapping[str, Any]) -> None:
     missing = [p.name for p in parameters if p.default is inspect.Parameter.empty and p.name not in settings]
     if missing:
         raise ValueError(f"{STEP_NAMES[step]} needs {', '.join(missing)}.")
+    for param in parameters:
+        if param.name not in settings:
+            continue
+        if param.default is inspect.Parameter.empty:
+            continue
+
+        setting = settings.get(param.name)
+
+        should_raise = False
+        kind_message = ""
+        match param.default:
+            case bool():
+                should_raise = not isinstance(setting, bool)
+                kind_message = "a boolean (true or false)"
+            case int():
+                should_raise = not isinstance(setting, int) or isinstance(setting, bool)
+                kind_message = "an integer (a whole number)"
+            case float():
+                should_raise = not isinstance(setting, float | int) or isinstance(setting, bool)
+                kind_message = "a number"
+            case str():
+                should_raise = not isinstance(setting, str)
+                kind_message = "text"
+            case tuple():
+                should_raise = not isinstance(setting, tuple | list)
+                kind_message = "a list"
+            case _:
+                continue
+        if should_raise:
+            message = (
+                f"{STEP_NAMES[step]} takes the {param.name} setting as {kind_message}. Got {json.dumps(setting)}."
+            )
+            raise ValueError(message)
 
 
 def command(
@@ -268,7 +359,7 @@ def run_step(
             entry["settings"] = settings
 
         if step in WELL_STEPS:
-            settings["wells"] = exp.pick_wells(wells)
+            settings["wells"] = exp.pick_wells(wells if wells is not None else settings.get("wells"))
         elif wells is not None:
             raise ValueError(f"{STEP_NAMES[step]} always uses every well; it takes no wells.")
         entry["wells"] = settings.get("wells")
@@ -296,6 +387,30 @@ def run_step(
 
 
 def main(argv: Sequence[str] | None = None) -> int:
+    if argv is None:
+        argv = sys.argv[1:]
+
+    if argv and argv[0] == "reconvert":
+        reconvert_parser = argparse.ArgumentParser(
+            prog="python -m fouri.run reconvert",
+            description="List or reconvert the wells whose rounds changed in info_exp.csv.",
+        )
+        reconvert_parser.add_argument("--config", required=True, help="the experiment's experiment.json")
+        reconvert_parser.add_argument("--wells", nargs="*", help="wells to check; every well if left out")
+        group = reconvert_parser.add_mutually_exclusive_group()
+        group.add_argument(
+            "--dry-run",
+            action="store_true",
+            help="list the changed wells that would be deleted without deleting anything.",
+        )
+        group.add_argument(
+            "--force", action="store_true", help="delete the changed wells' outputs and reconvert them."
+        )
+        reconvert_args = reconvert_parser.parse_args(argv[1:])
+        return reconvert(
+            reconvert_args.config, reconvert_args.wells, dry_run=reconvert_args.dry_run, force=reconvert_args.force
+        )
+
     parser = argparse.ArgumentParser(prog="python -m fouri.run", description="Run one 4i pipeline step.")
     parser.add_argument("step", choices=[s.value for s in Step])
     parser.add_argument(
@@ -330,7 +445,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         raise parser.error("Use either --settings or --settings-file, not both.")
 
     if args.settings is not None:
-        settings = json.loads(args.settings)
+        try:
+            settings = json.loads(args.settings)
+        except json.JSONDecodeError as e:
+            raise parser.error("--settings must be a JSON object, e.g. '{\"overwrite\": true}'") from e
 
     if args.settings_file is not None:
         settings_file = Path(args.settings_file)
