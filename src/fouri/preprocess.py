@@ -3,30 +3,100 @@
 from __future__ import annotations
 
 import functools
+import shutil
 from collections.abc import Sequence
+from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import numpy as np
 import numpy.typing as npt
 import pandas as pd
-from tifffile import imread
+import tifffile
 
+from fouri.artifacts import is_mask_edited
 from fouri.config import Experiment
 from fouri.io import (
-    label_paths,
+    cell_data_path,
+    label_path,
     mask_paths,
+    mask_record_path,
     nd2_metadata,
+    original_label_path,
     read_info_file,
     read_nd2,
     read_round_table,
     round_table_path,
     save_round_table,
+    tmat_path,
     write_npz,
     write_tiff,
 )
 from fouri.parallel import Failed, check_results, parallel_map
 from fouri.report import say, say_skipped
+
+
+@dataclass(frozen=True)
+class ChangedWell:
+    well: str
+    rounds: list[str]
+    hand_edited: list[str]
+    outputs: list[Path]
+
+
+def changed_wells(exp: Experiment, wells: Sequence[str] | None = None) -> list[ChangedWell]:
+    """@TODO."""
+    wells = exp.pick_wells(wells)
+    table = read_info_file(exp)
+    listed: dict[int, tuple[str, dict[str, str]]] = {}
+    for row_index, row in table.iterrows():
+        channel_signals = {
+            str(col).strip(): stripped
+            for col, cell in row.items()
+            if col != "round_name" and not pd.isna(cell) and (stripped := str(cell).strip())
+        }
+        listed[cast(int, row_index)] = (str(row["round_name"]), channel_signals)
+
+    changed = []
+    for well in wells:
+        rtable_path = round_table_path(exp, well)
+        if not rtable_path.exists():
+            continue
+        round_info = read_round_table(exp, well)
+        saved: dict[int, tuple[str, dict[str, str]]] = {}
+        for idx, rows in round_info.groupby("round_index"):
+            rname = str(rows["round_name"].iloc[0])
+            channel_signals = {
+                str(channel): str(signal) for channel, signal in zip(rows["channel_name"], rows["signal"], strict=True)
+            }
+            saved[cast(int, idx)] = (rname, channel_signals)
+
+        rounds_changed = {idx: entry[0] for idx, entry in saved.items() if idx not in listed or entry != listed[idx]}
+        if rounds_changed:
+            hand_edited = [
+                round_name
+                for idx, (round_name, _) in saved.items()
+                if original_label_path(exp, well, idx).exists() or is_mask_edited(mask_record_path(exp, well, idx))
+            ]
+            outputs: list[Path] = [
+                rtable_path,
+                Path(exp.output_images) / well,
+                Path(exp.segmented) / well,
+                tmat_path(exp, well, ".npy"),
+                Path(exp.masks) / well,
+                cell_data_path(exp, well),
+            ]
+            outputs = [output for output in outputs if output.exists()]
+            changed.append(
+                ChangedWell(
+                    well=well,
+                    rounds=list(rounds_changed.values()),
+                    hand_edited=hand_edited,
+                    outputs=outputs,
+                )
+            )
+
+    return changed
 
 
 def trim(image: npt.NDArray[Any], width: int, height: int) -> npt.NDArray[Any]:
@@ -36,27 +106,31 @@ def trim(image: npt.NDArray[Any], width: int, height: int) -> npt.NDArray[Any]:
 def convert_well(exp: Experiment, well: str, align_signal: str = "DNA", overwrite: bool = False) -> None:
     table = round_table(exp, well, align_signal)
     round_table_pth = round_table_path(exp, well)
+    rounds_idx = table["round_index"].unique()
     to_write = table
-    if not overwrite and round_table_pth.exists():
+    if round_table_pth.exists():
         existing_round_table = read_round_table(exp, well)
         existing_dims = (
             int(existing_round_table["width_min"].iloc[0]),
             int(existing_round_table["height_min"].iloc[0]),
         )
         dims = (int(table["width_min"].iloc[0]), int(table["height_min"].iloc[0]))
-        if existing_dims == dims:
+        if existing_dims == dims and not overwrite:
             to_write = table[~table["round_name"].isin(existing_round_table["round_name"])]
-        else:
-            if (Path(exp.segmented) / well).exists():
-                for f in label_paths(exp.segmented, well):
-                    label_img = trim(imread(f), width=dims[0], height=dims[1])
-                    write_tiff(f, label_img)
-
+        elif existing_dims != dims:
             if (Path(exp.masks) / well).exists():
                 for path in mask_paths(exp.masks, well):
                     with np.load(path) as fh:
-                        masks = {name: trim(arr, width=dims[0], height=dims[1]) for name, arr in fh.items()}
+                        masks = {name: trim(arr, dims[0], dims[1]) for name, arr in fh.items()}
                     write_npz(path, masks)
+
+            labels_to_trim: list[Path] = []
+            labels_to_trim.extend(path for idx in rounds_idx if (path := label_path(exp, well, idx)).exists())
+            labels_to_trim.extend(path for idx in rounds_idx if (path := original_label_path(exp, well, idx)).exists())
+            for path in labels_to_trim:
+                label = tifffile.imread(path)
+                trimmed = trim(label, dims[0], dims[1])
+                write_tiff(path, trimmed)
 
     output_images = Path(exp.output_images) / well
     output_images.mkdir(parents=True, exist_ok=True)
@@ -77,16 +151,44 @@ def preprocess(
     n_workers: int | None = None,
     overwrite: bool = False,
     wells: Sequence[str] | None = None,
+    reconvert_changed: bool = False,
 ) -> None:
     """Convert every well that has no round table yet (every well with overwrite)."""
     info = read_info_file(exp)
     round_names = info["round_name"].tolist()
 
+    changed = {well.well: well for well in changed_wells(exp, wells)}
     worklist = []
     skipped = []
     added = []
     refused = []
     for well in exp.pick_wells(wells):
+        changed_info = changed.get(well)
+        if changed_info is not None:
+            if not reconvert_changed:
+                refused.append(
+                    Failed(
+                        well,
+                        (
+                            f"Converted rounds no longer match info_exp.csv: rounds {', '.join(changed_info.rounds)} "
+                            "have changed. Convert images again from the Run page and confirm or run python -m "
+                            "fouri.run reconvert."
+                        ),
+                    )
+                )
+                continue
+            for output in changed_info.outputs:
+                if output.is_dir():
+                    shutil.rmtree(output)
+                else:
+                    output.unlink(missing_ok=True)
+            say(
+                f"{well}: rounds changed in info_exp.csv ({', '.join(changed_info.rounds)}). "
+                "Removed its files from: "
+                f"{', '.join(f'{o.parent.name}/{o.name}' for o in changed_info.outputs)} and reconverting..."
+            )
+            worklist.append(well)
+            continue
         round_table = round_table_path(exp, well)
         if overwrite or not round_table.exists():
             worklist.append(well)
@@ -102,15 +204,6 @@ def preprocess(
             worklist.append(well)
             added.append(well)
             continue
-
-        refused.append(
-            Failed(
-                well,
-                f"converted rounds ({', '.join(well_rounds)}) don't match info_exp.csv ({', '.join(round_names)}). "
-                "New rounds can only be added at the end of info_exp.csv; put the rounds back in that order, "
-                "or convert this well again with Overwrite.",
-            )
-        )
 
     if not worklist:
         if refused:
@@ -170,13 +263,18 @@ def round_table(exp: Experiment, well: str, align_signal: str = "DNA") -> pd.Dat
 
 def _round_rows(exp: Experiment, well: str, round_index: int, round_info: pd.Series[Any]) -> list[dict[str, Any]]:
     round_name = str(round_info["round_name"])
-    subdir = next((d for d in Path(exp.data_dir).iterdir() if f"Round_{round_name}_" in d.name and d.is_dir()), None)
-    if subdir is None:
+    subdirs = sorted(d for d in Path(exp.data_dir).iterdir() if f"Round_{round_name}_" in d.name and d.is_dir())
+    if subdirs == []:
         raise FileNotFoundError(f"No folder for round {round_name}")
-    fpath = next((f for f in subdir.iterdir() if f"Well{well}_" in f.name and f.name.endswith(".nd2")), None)
-    if fpath is None:
+    if len(subdirs) > 1:
+        raise ValueError(f"Multiple round folders found matching {round_name}: {', '.join(s.name for s in subdirs)}")
+    subdir = subdirs[0]
+    fpaths = sorted(f for f in subdir.iterdir() if f"Well{well}_" in f.name and f.name.endswith(".nd2"))
+    if fpaths == []:
         raise FileNotFoundError(f"No file found for round {round_name}, well {well}")
-
+    if len(fpaths) > 1:
+        raise ValueError(f"Multiple ND2 files match {round_name}: {', '.join(f.name for f in fpaths)}")
+    fpath = fpaths[0]
     metadata = nd2_metadata(fpath)
     shared = {
         "dir": str(exp.data_dir),
