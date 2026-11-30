@@ -92,7 +92,8 @@ the writing and the reading side, so change them together.
 also adds a "started" and an "ended" line to `run_record.jsonl` in `base_dir` (`io.run_record_path`). The app's
 Run page starts its steps that way one after another (`fouri.app.runner.Run`), each step's progress file, stop file
 and printed output in `fouri-app/<run id>/` under the system's temporary folder; the run id, also in the run record,
-is the run's start time in ISO's compact form, `20261109T173005`.
+is the run's start time in ISO's compact form, `20261109T173005`, with `-2`, `-3` and so on added when a run's folder
+of that id already exists.
 
 File names live in `fouri/io.py` (`round_table_path`, `tmat_path`, `cell_data_path`, `label_paths`,
 `label_path`, `fullest_df_path`, `adata_path`, `adata_sub_path`, `run_record_path`), with the functions that read and write those
@@ -198,10 +199,10 @@ rules, read from disk, for the app's Status page; change it with a step's skip r
 
 - `subsample(exp, cells_per_sample=2000, seed=42)`: sketchKH kernel herding grouped by `sample_ID`, from
   `standard_adata.h5ad`; lowered to the smallest sample's count (sketch would do it silently), recorded in
-  `.uns["subsample"]`. Every feature stays in `.X`, so an embedding can be coloured by any measurement.
+  `.uns["subsample"]`. Every feature stays in `.X`, so an embedding can be colored by any measurement.
 - `rank_features(adata, features, samples=None, k=100)`: the picked features decide which cells are
-  neighbours (k of them), and delve's `feature_select` scores every feature by how smoothly it changes
-  between neighbours, lower is better. For the picked features this is exactly old 08's Laplacian ranking.
+  neighbors (k of them), and delve's `feature_select` scores every feature by how smoothly it changes
+  between neighbors, lower is better. For the picked features this is exactly old 08's Laplacian ranking.
   delve's own `delve_fs` is not used: its test only finds changing features when most features don't change,
   and on a 4i panel nearly every column follows the cell cycle (nothing found in 21 of 22 settings tried).
 - `embed(path, method, features, *, samples, dims, settings, seed=42)`: one PHATE or UMAP run (`Method`),
@@ -216,7 +217,7 @@ rules, read from disk, for the app's Status page; change it with a step's skip r
   `_2`, `_3`. `.uns["embeddings"][key]` records method, dims, top_n, settings, picked, the samples actually
   used, ranking_k, seed, and the features used with their scores.
 - `plots.plot_embedding(adata, key, color_by)`: plotly, 2D (WebGL) or 3D; a measurement or a number column
-  on a Viridis scale from the 1st to the 99th percentile, a text or category column one trace and colour per
+  on a Viridis scale from the 1st to the 99th percentile, a text or category column one trace and color per
   group (`GROUP_COLORS`, the app's).
 
 ## Dependencies
@@ -234,7 +235,7 @@ rules, read from disk, for the app's Status page; change it with a step's skip r
   (`docs/pipeline_guide.html`, still on main) is removed and `README.md` is not updated per change: both
   are rewritten once at the end, before the merge into main.
 - Logic used by more than one notebook goes in `fouri`, not copied between notebooks. Notebooks are
-  moving towards settings, one `fouri` call per step, and displays (napari, plots); 00 to 03 and 06 have
+  moving toward settings, one `fouri` call per step, and displays (napari, plots); 00 to 03 and 06 have
   moved, into `fouri/preprocess.py`, `segment.py`, `align.py` and `measure.py`, 07's AnnData into
   `adata.py`, and 08 into `embedding.py`; figures go in `plots.py` (plotly). Torch, Cellpose, PHATE and UMAP
   are imported inside the functions that use them, so importing `fouri` stays fast; napari is imported at the
@@ -245,15 +246,22 @@ rules, read from disk, for the app's Status page; change it with a step's skip r
   napari 0.9 already uses Ctrl+S and most bare letters) and shows prompts in the canvas text overlay.
   Subclasses fill hooks (`_build_layers`, `_tool_widgets`, `_round_choices`, `_load_well`, `_load_round`,
   `save`, `undo`, `_extra_keys`). `alignment.AlignmentViewer` is 02's optional check and 03: it starts each
-  round from its saved transform or from none, clicks snap to cell centres, Fit (Shift+F) needs 3 pairs with
+  round from its saved transform or from none, clicks snap to cell centers, Fit (Shift+F) needs 3 pairs with
   two clicks a third of the image apart. A failed well or round switch leaves the old one on screen and puts
-  the reason in the prompt. 03 no longer uses Affinder, whose 0.5.0 calls `viewer._canvas_size`, removed in
-  napari 0.9.
+  the reason in the prompt; a round the viewer doesn't offer (the anchor, or one the well lacks) opens its first
+  round instead, with the reason in the prompt. The panel is docked as its Qt widget (`panel.native`): napari
+  resets a docked magicgui panel's dropdowns whenever a layer is added, removed or renamed, which would empty
+  the round list. 03 no longer uses Affinder, whose 0.5.0 calls `viewer._canvas_size`, removed in napari 0.9.
+- `python -m fouri.viewers alignment --config <experiment.json> --well B02 [--round R2]` opens one viewer as
+  its own program (the names are `EDITORS` in `viewers/__main__.py`) and waits until its window closes, as the
+  app's Review page will start it: exit code 0 when the window is closed, 2 for an unknown editor or a well not
+  in the experiment, 1 when the viewer can't be opened (no experiment.json, a well whose files won't load).
 - Work run side by side: `fouri.parallel.parallel_map(function, items, …)` runs a top-level function (or a
   `functools.partial` of one) over items in spawned processes with a progress bar. It returns, in item order,
   each item's result, a `Failed` (its name and the error) when its job raised, or a `Dropped` when a stop left
-  it unstarted: on `report.Stopped` from the bar, jobs not yet taken are cancelled and running ones finish; a
-  worker killed outright fails every unfinished item. Each caller saves what finished, then calls
+  it unstarted: the pool gets only as many items as it has workers, and the next as each one finishes, so on
+  `report.Stopped` from the bar nothing more is handed out and running ones finish; a worker killed outright
+  fails every unfinished item, including those not yet handed out. Each caller saves what finished, then calls
   `check_results`, which says each failure and raises `report.Stopped` if anything was dropped, else
   `report.StepFailed` naming the failed items (wells, or embedding keys), which `fouri.run` records. Its
   message gives each item's reasons in brackets, the first sentence of each distinct error, because the Run
