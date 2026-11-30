@@ -1,5 +1,7 @@
 """Convert images refuses only the well whose converted rounds no longer match info_exp.csv."""
 
+import dataclasses
+import pickle
 from collections.abc import Callable
 from pathlib import Path
 
@@ -287,3 +289,191 @@ def test_reconvert_changed_deletes_the_outputs_and_converts_again(
     assert not io.cell_data_path(experiment, "B02").exists()
     table = io.read_round_table(experiment, "B02")
     assert all((Path(experiment.output_images) / "B02" / str(name)).exists() for name in table["raw_file_name"])
+
+
+def _old_files(exp: Experiment, well: str, *, keep_new: bool) -> list[Path]:
+    table = io.read_round_table(exp, well).rename(
+        columns={"round_name": "nameRound", "round_index": "alignRound", "is_align_channel": "alignIm"}
+    )
+    old_table = Path(exp.output_df) / f"df_{well}.pkl"
+    table.drop(columns="raw_file_name").to_pickle(old_table)
+    old_transforms = io.tmat_path(exp, well, ".pkl")
+    with open(old_transforms, "wb") as fh:
+        pickle.dump(list(io.load_transforms(exp, well)), fh)
+    if not keep_new:
+        io.round_table_path(exp, well).unlink()
+        io.tmat_path(exp, well, ".npy").unlink()
+    return [old_table, old_transforms]
+
+
+def _with_bytes(exp: Experiment, well: str, paths: list[Path]) -> dict[Path, bytes]:
+    return {**well_outputs(exp, well), **{path: path.read_bytes() for path in paths if path.exists()}}
+
+
+def test_a_well_with_only_an_old_round_table_is_refused_as_changed(
+    experiment: Experiment, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _fully_processed(experiment, monkeypatch, "B02")
+    old = _old_files(experiment, "B02", keep_new=False)
+    before = _with_bytes(experiment, "B02", old)
+
+    changed = preprocess.changed_wells(experiment)
+    with pytest.raises(StepFailed) as raised:
+        preprocess.preprocess(experiment, wells=["B02", "B03"])
+
+    assert [well.well for well in changed] == ["B02"]
+    assert changed[0].rounds == ["R0", "R1", "R2"]
+    assert changed[0].hand_edited == ["round 0", "round 1"]
+    assert raised.value.failed == ["B02"]
+    assert _with_bytes(experiment, "B02", old) == before
+    assert not io.round_table_path(experiment, "B02").exists()
+    assert io.round_table_path(experiment, "B03").exists()
+
+
+@pytest.mark.parametrize("keep_new", [False, True], ids=["only-the-old-files", "old-files-beside-a-changed-well"])
+def test_reconverting_deletes_the_old_pkl_files(
+    experiment: Experiment, monkeypatch: pytest.MonkeyPatch, keep_new: bool
+) -> None:
+    _fully_processed(experiment, monkeypatch, "B02")
+    old = _old_files(experiment, "B02", keep_new=keep_new)
+    if keep_new:
+        with_info(experiment, SWAPPED_INFO)
+
+    preprocess.preprocess(experiment, wells=["B02"], reconvert_changed=True)
+
+    assert [path for path in old if path.exists()] == []
+    assert not (Path(experiment.segmented) / "B02").exists()
+    assert not io.tmat_path(experiment, "B02", ".npy").exists()
+    assert not (Path(experiment.masks) / "B02").exists()
+    assert not io.cell_data_path(experiment, "B02").exists()
+    assert _round_order(experiment, "B02") == (["R0", "R2", "R1"] if keep_new else ["R0", "R1", "R2"])
+    table = io.read_round_table(experiment, "B02")
+    assert all((Path(experiment.output_images) / "B02" / str(name)).exists() for name in table["raw_file_name"])
+
+
+WITH_FITC = """\
+myRound,DAPI,Cy3,Cy5,FITC
+R0,DNA,pRB,RB,
+R1,DNA,cMyc,,p21
+R2,DNA,CyclinA2,EdU,
+"""
+
+
+def _fitc_in_r1_except(exp: Experiment, monkeypatch: pytest.MonkeyPatch, well: str) -> None:
+    nd2_metadata = preprocess.nd2_metadata
+    read_nd2 = preprocess.read_nd2
+
+    def has_fitc(path: str | Path) -> bool:
+        return Path(path).parent.name.startswith("Round_R1_") and not Path(path).name.startswith(f"Well{well}_")
+
+    def metadata(path: str | Path) -> io.ND2Metadata:
+        found = nd2_metadata(path)
+        if not has_fitc(path):
+            return found
+        return dataclasses.replace(found, channels=[*found.channels, io.ChannelMetadata("FITC", 488.0, 520.0, 150.0)])
+
+    def image(path: str | Path) -> np.ndarray:
+        stack = read_nd2(path)
+        return np.concatenate([stack, stack[:1]]) if has_fitc(path) else stack
+
+    monkeypatch.setattr(preprocess, "nd2_metadata", metadata)
+    monkeypatch.setattr(preprocess, "read_nd2", image)
+
+
+def test_a_signal_under_a_configuration_the_nd2_lacks_refuses_the_well(
+    experiment: Experiment, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    with_info(experiment, WITH_FITC)
+    raw_files(experiment, monkeypatch)
+    _fitc_in_r1_except(experiment, monkeypatch, "B02")
+
+    with pytest.raises(StepFailed) as raised:
+        preprocess.preprocess(experiment, wells=["B02", "B03"])
+
+    assert raised.value.failed == ["B02"]
+    assert _nothing_converted(experiment, "B02")
+    table = io.read_round_table(experiment, "B03")
+    assert table.loc[table["round_name"] == "R1", "signal"].tolist() == ["DNA", "cMyc", "p21"]
+    assert preprocess.changed_wells(experiment) == []
+
+
+def _hand_work(exp: Experiment, well: str) -> dict[Path, bytes]:
+    folders = [Path(exp.segmented) / well, Path(exp.masks) / well]
+    return {path: path.read_bytes() for folder in folders for path in folder.rglob("*") if path.is_file()}
+
+
+def test_an_unreadable_new_round_leaves_the_hand_work_uncut(
+    experiment: Experiment, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _convert_segment_and_edit(experiment, monkeypatch)
+    masked(experiment, "B02", 0, MASKED)
+    _add_smaller_round(experiment, monkeypatch)
+    read_nd2 = preprocess.read_nd2
+
+    def unreadable(path: str | Path) -> np.ndarray:
+        if Path(path).parent.name.startswith("Round_R3_"):
+            raise OSError("the ND2 file is truncated")
+        return read_nd2(path)
+
+    monkeypatch.setattr(preprocess, "read_nd2", unreadable)
+    hand_work = _hand_work(experiment, "B02")
+    table = io.round_table_path(experiment, "B02").read_bytes()
+
+    with pytest.raises(StepFailed) as raised:
+        preprocess.preprocess(experiment, wells=["B02"])
+
+    assert raised.value.failed == ["B02"]
+    assert _hand_work(experiment, "B02") == hand_work
+    assert io.round_table_path(experiment, "B02").read_bytes() == table
+
+
+def test_a_changed_well_is_refused_when_no_other_well_has_work(
+    experiment: Experiment, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    raw_files(experiment, monkeypatch)
+    preprocess.preprocess(experiment, wells=["B02"])
+    segmented(experiment, "B02")
+    aligned(experiment, "B02")
+    before = well_outputs(experiment, "B02")
+    with_info(experiment, SWAPPED_INFO)
+    raw_files(experiment, monkeypatch)
+
+    with pytest.raises(StepFailed) as raised:
+        preprocess.preprocess(experiment, wells=["B02"])
+
+    assert raised.value.failed == ["B02"]
+    assert well_outputs(experiment, "B02") == before
+
+
+def test_an_unreadable_mask_record_counts_as_hand_edited(
+    experiment: Experiment, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    raw_files(experiment, monkeypatch)
+    preprocess.preprocess(experiment, wells=["B02"])
+    segmented(experiment, "B02")
+    record = io.mask_record_path(experiment, "B02", 1)
+    record.parent.mkdir(parents=True)
+    record.write_text("{not json", encoding="utf-8")
+    with_info(experiment, SWAPPED_INFO)
+    raw_files(experiment, monkeypatch)
+
+    changed = preprocess.changed_wells(experiment)
+    with pytest.raises(StepFailed) as raised:
+        preprocess.preprocess(experiment, wells=["B02", "B03"])
+
+    assert [(well.well, well.hand_edited) for well in changed] == [("B02", ["R1"])]
+    assert raised.value.failed == ["B02"]
+    assert io.round_table_path(experiment, "B03").exists()
+
+
+def test_a_renamed_mask_copy_is_passed_over_by_the_change_check(
+    experiment: Experiment, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _fully_processed(experiment, monkeypatch, "B02")
+    mask = io.mask_path(experiment, "B02", 1)
+    (mask.parent / "masks_B02_round_001 - Copy.npz").write_bytes(mask.read_bytes())
+    _old_files(experiment, "B02", keep_new=False)
+
+    changed = preprocess.changed_wells(experiment)
+
+    assert [(well.well, well.hand_edited) for well in changed] == [("B02", ["round 0", "round 1"])]
