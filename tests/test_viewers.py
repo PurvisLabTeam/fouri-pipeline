@@ -34,6 +34,7 @@ def open_editor(monkeypatch: pytest.MonkeyPatch) -> Iterator[Opener]:
     for module in ("canvas", "layers.base", "layers.image", "layers.labels"):
         monkeypatch.setattr(f"napari._vispy.{module}.get_max_texture_sizes", lambda: (16384, 2048))
     monkeypatch.setattr("napari._vispy.layers.image.get_gl_extensions", lambda: "GL_ARB_texture_float")
+    monkeypatch.setattr("vispy.gloo.context.GLContext.flush_commands", lambda self, event=None: None)
     opened: list[BaseViewer] = []
 
     def opener(kind: type[BaseViewer], exp: Experiment, well: str = "B02") -> Any:
