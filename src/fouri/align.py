@@ -69,8 +69,8 @@ def register_round(
     """
     anchor = imread(anchor_path) > 0
     moving = imread(moving_path) > 0
-    anchor = downscale_local_mean(anchor, (downscale_factor, downscale_factor))
-    moving = downscale_local_mean(moving, (downscale_factor, downscale_factor))
+    anchor = downscale_local_mean(anchor, (downscale_factor, downscale_factor))  # type: ignore[no-untyped-call]
+    moving = downscale_local_mean(moving, (downscale_factor, downscale_factor))  # type: ignore[no-untyped-call]
 
     aligner = StackReg(StackReg.RIGID_BODY)
     matrix = aligner.register(anchor, moving)

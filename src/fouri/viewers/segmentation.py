@@ -193,7 +193,7 @@ class SegmentationViewer(BaseViewer):
             made_original = path.exists() and not original.exists()
             if made_original:
                 original.parent.mkdir(parents=True, exist_ok=True)
-                with io.written_whole(original) as partial:
+                with io.atomic_write(original) as partial:
                     shutil.copyfile(path, partial)
             try:
                 io.write_tiff(path, np.asarray(self.masks[round_name].data))

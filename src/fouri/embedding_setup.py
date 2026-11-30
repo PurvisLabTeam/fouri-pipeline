@@ -40,7 +40,7 @@ from __future__ import annotations
 
 import copy
 from collections.abc import Callable, Mapping, Sequence
-from typing import Any
+from typing import Any, cast
 
 import anndata as ad
 import pandas as pd
@@ -196,7 +196,7 @@ def saved_setup(exp: Experiment) -> dict[str, Any] | None:
     problem = _setup_problem(setup)
     if problem is not None:
         raise ValueError(problem)
-    return copy.deepcopy(setup)
+    return cast(dict[str, Any] | None, copy.deepcopy(setup))
 
 
 def setup_runs(setup: Mapping[str, Any]) -> list[Run]:

@@ -43,7 +43,7 @@ def _missing_column(error: Exception, formula: str, columns: pd.Index) -> str:
     found = _QUOTED_NAME.search(str(error))
     name = found.group(1) if found else str(error)
     if name.startswith(_BACKTICK_PREFIX):
-        quoted = [column for column in _BACKTICKED.findall(formula) if column not in columns]
+        quoted: list[str] = [column for column in _BACKTICKED.findall(formula) if column not in columns]
         if quoted:
             return quoted[0]
     return name

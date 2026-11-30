@@ -240,7 +240,7 @@ def condition_labels(obs: pd.DataFrame, keep: Sequence[str]) -> pd.Series:
         )
     selected = obs[keep].astype("string")
     selected = selected.apply(lambda column: column.mask(_blank(column)))
-    return selected.iloc[:, 0].str.cat(selected.iloc[:, 1:], sep=CONDITION_JOIN)
+    return cast(pd.Series, selected.iloc[:, 0].str.cat(selected.iloc[:, 1:], sep=CONDITION_JOIN))
 
 
 def _blank(values: pd.Series) -> pd.Series:
@@ -896,11 +896,11 @@ def correct_batches(
         "after": _metrics_entry(after),
         "reference": _metrics_entry(reference),
     }
-    with io.written_whole(adata_path) as partial:
+    with io.atomic_write(adata_path) as partial:
         cells.write_h5ad(partial)
     if subsampled is not None:
         subsampled.layers[io.COMBAT_LAYER] = corrected[matching]
-        with io.written_whole(subsampled_path) as partial:
+        with io.atomic_write(subsampled_path) as partial:
             subsampled.write_h5ad(partial)
     if stale_subsample:
         say(

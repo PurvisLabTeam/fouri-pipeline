@@ -219,7 +219,7 @@ def export_cells(
     )
     export_path.parent.mkdir(parents=True, exist_ok=True)
 
-    with io.written_whole(export_path) as partial:
+    with io.atomic_write(export_path) as partial:
         match file_format:
             case FileFormat.ANNDATA:
                 final.write_h5ad(partial)

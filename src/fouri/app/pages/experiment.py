@@ -431,11 +431,11 @@ class _Derived:
                 options[row.name] = row.name
         self.search.set_options(options)
 
-    def _typed(self, row: _Row, event: events.ValueChangeEventArguments) -> None:
+    def _typed(self, row: _Row, event: events.ValueChangeEventArguments[str]) -> None:
         row.formula = event.value or ""
         self._recheck()
 
-    def _renamed(self, row: _Row, event: events.ValueChangeEventArguments) -> None:
+    def _renamed(self, row: _Row, event: events.ValueChangeEventArguments[str]) -> None:
         row.name = event.value or ""
         self._recheck()
         self._update_search()
@@ -446,7 +446,7 @@ class _Derived:
     def _left(self, row: _Row, event: events.GenericEventArguments) -> None:
         row.cursor = _selection(event.args)
 
-    def _insert(self, event: events.ValueChangeEventArguments) -> None:
+    def _insert(self, event: events.ValueChangeEventArguments[str | None]) -> None:
         column = event.value
         if not column:
             return
@@ -650,7 +650,7 @@ class _Details:
                 ui.space()
                 ui.button("Save details", icon="save", on_click=self._save)
 
-    def _typed(self, key: str, event: events.ValueChangeEventArguments) -> None:
+    def _typed(self, key: str, event: events.ValueChangeEventArguments[str]) -> None:
         self.values[key] = event.value or ""
 
     def _save(self) -> None:
@@ -879,7 +879,7 @@ class _Wells:
             return
         self._changed()
 
-    def _mode_changed(self, event: events.ValueChangeEventArguments) -> None:
+    def _mode_changed(self, event: events.ValueChangeEventArguments[str]) -> None:
         self.mode = event.value
         self.select_buttons.set_visibility(self.mode == SELECT)
         self._draw_plate()
@@ -892,10 +892,10 @@ class _Wells:
         self.selected = set()
         self._draw_plate()
 
-    def _box_typed(self, column: str, event: events.ValueChangeEventArguments) -> None:
+    def _box_typed(self, column: str, event: events.ValueChangeEventArguments[str]) -> None:
         self.boxes[column] = event.value or ""
 
-    def _ticked(self, column: str, event: events.ValueChangeEventArguments) -> None:
+    def _ticked(self, column: str, event: events.ValueChangeEventArguments[bool | None]) -> None:
         if event.value:
             self.conditions.add(column)
         else:

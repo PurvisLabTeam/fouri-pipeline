@@ -50,7 +50,7 @@ appends `_2`, `_3`, and so on to a key in use by an embedding with other inputs.
 
 A new subsample replaces the file, every embedding included. Batch effects writes the layer
 `COMBAT_LAYER` into a file drawn from the current cell table. Build cell table removes the layer
-(`fouri.adata.build_adata`). Writes use `fouri.io.written_whole` for atomic writes.
+(`fouri.adata.build_adata`). Writes use `fouri.io.atomic_write` for atomic writes.
 """
 
 import functools
@@ -69,7 +69,7 @@ from delve import feature_select
 from sketchKH import sketch
 
 from fouri.config import Experiment
-from fouri.io import COMBAT_LAYER, adata_path, adata_sub_path, written_whole
+from fouri.io import COMBAT_LAYER, adata_path, adata_sub_path, atomic_write
 from fouri.parallel import Dropped, Failed, check_results, parallel_map
 from fouri.report import say
 
@@ -125,7 +125,7 @@ def subsample(exp: Experiment, cells_per_sample: int = 2000, seed: int = 42) -> 
 
 def write_subsample(exp: Experiment, subsampled: ad.AnnData) -> None:
     """Write a subsample to the `standard_adata_sub.h5ad` file and report sample and cell counts."""
-    with written_whole(adata_sub_path(exp)) as partial:
+    with atomic_write(adata_sub_path(exp)) as partial:
         subsampled.write_h5ad(partial)
     samples = subsampled.obs["sample_ID"].nunique()
     say(f"Wrote subsampled dataframe with {samples} samples and {subsampled.n_obs:,} cells.")
@@ -193,7 +193,7 @@ def draw_subsample(exp: Experiment, cells_per_sample: int = 2000, seed: int = 42
         "cells_per_sample": cells_per_sample,
         "seed": seed,
     }
-    return subsampled
+    return typing.cast(ad.AnnData, subsampled)
 
 
 def check_ranking(
@@ -635,7 +635,7 @@ def embed_grid(
         keys.append(key)
 
     if keys:  # a file where every run failed is left as it was
-        with written_whole(path) as partial:
+        with atomic_write(path) as partial:
             adata.write_h5ad(partial)
         say(
             f"Saved {len(keys)} embedding(s) to {path.name}, under these names in .obsm (the cell coordinates) "

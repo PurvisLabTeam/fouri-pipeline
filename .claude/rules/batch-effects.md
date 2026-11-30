@@ -67,7 +67,7 @@ on the included cells (every cell when the table has no `included` column).
 - Output: `layers["combat"]` (float64, empty for excluded cells and excluded conditions) and
   `.uns["batch_effects"]` in `standard_adata.h5ad`; the same layer, matched by well and label, in
   `standard_adata_sub.h5ad` when that file exists and was drawn from the same cell table; both written through
-  `io.written_whole`, uncompressed. In
+  `io.atomic_write`, uncompressed. In
   `.uns["batch_effects"]`, values keyed by a condition, batch or feature are saved as lists beside an array, since
   anndata refuses a key holding `/`; a None number is left out. `log_transformed` holds the names of the features
   `numpy.log1p` was applied to, in `log_columns` order, empty with `log_intensities` off or when `.var` has no such
