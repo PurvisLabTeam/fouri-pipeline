@@ -91,20 +91,21 @@ def build_cell_table(exp: Experiment, filters: Sequence[str] = (), labels: Seque
 
     from fouri.adata import build_adata
     from fouri.artifacts import remove_covered
-    from fouri.features import add_derived_features, build_fullest_df, measured_columns
+    from fouri.features import add_derived_features, build_fullest_df, reserved_names
     from fouri.filters import apply_filters, named_filters
     from fouri.labels import apply_labels, named_labels
 
-    measured = set(measured_columns(exp))
-    clashed_names = [
-        feature["name"]
-        for feature in exp.derived_features
-        if feature["name"].endswith("_covered") or feature["name"] in measured
-    ]
+    covered_names = [feature["name"] for feature in exp.derived_features if feature["name"].endswith("_covered")]
+    if covered_names:
+        raise ValueError(
+            f"Invalid derived feature names found: {', '.join(covered_names)}. "
+            "Please use derived feature names that do not end in '_covered' and that don't clash with existing ones."
+        )
+    reserved = reserved_names(exp)
+    clashed_names = [feature["name"] for feature in exp.derived_features if feature["name"] in reserved]
     if clashed_names:
         raise ValueError(
-            f"Invalid derived feature names found: {', '.join(clashed_names)}. "
-            "Please use derived feature names that do not end in '_covered' and that don't clash with existing ones."
+            "\n".join(f"{name}: the cell table already has a column with this name." for name in clashed_names)
         )
     wells_measured, wells_unmeasured = measured_wells(exp)
     if not wells_measured:
@@ -168,18 +169,23 @@ def make_embeddings(
     """
     import anndata as ad
 
-    from fouri.embedding import Method, Run, embed_grid, subsample
+    from fouri.embedding import Method, Run, check_ranking, check_runs, cut_subsample, embed_grid, write_subsample
 
-    if overwrite or not adata_sub_path(exp).exists():
-        subsample(exp, cells_per_sample=cells_per_sample, seed=subsample_seed)
-    else:
-        table_uns = ad.read_h5ad(adata_path(exp)).uns
-        subsample_uns = ad.read_h5ad(adata_sub_path(exp)).uns
-        check_subsample(table_uns, subsample_uns)
-        report.say("Using the existing subsample. To subsample again, use overwrite=True")
     grid = [
         Run(Method(run["method"]), int(run["dims"]), int(run["top_n"]), dict(run.get("settings", {}))) for run in runs
     ]
+    cut = overwrite or not adata_sub_path(exp).exists()
+    if cut:
+        subsampled = cut_subsample(exp, cells_per_sample=cells_per_sample, seed=subsample_seed)
+    else:
+        table_uns = ad.read_h5ad(adata_path(exp)).uns
+        subsampled = ad.read_h5ad(adata_sub_path(exp))
+        check_subsample(table_uns, subsampled.uns)
+        report.say("Using the existing subsample. To subsample again, use overwrite=True")
+    check_ranking(subsampled, picked, samples, ranking_k, values)
+    check_runs(grid, picked)
+    if cut:
+        write_subsample(exp, subsampled)
     return embed_grid(
         exp, grid, picked, samples=samples, ranking_k=ranking_k, seed=seed, n_workers=n_workers, values=values
     )

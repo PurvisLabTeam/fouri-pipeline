@@ -26,14 +26,16 @@ from fouri.app.wells import (
     blank,
     config_to_save,
     fill_sample_ids,
+    imported_rows,
     new_config,
+    read_saved_conditions,
     save_details,
     save_wells,
     split_wells,
     wells_table,
 )
 from fouri.config import CONFIG_NAME, Experiment, save_config
-from fouri.features import measured_columns
+from fouri.features import reserved_names
 from fouri.io import read_info_file
 from fouri.metadata import check_metadata, default_derived_features, plate_sort_key, read_metadata_table, wells_in_data
 from fouri.plots import GROUP_COLORS
@@ -61,7 +63,7 @@ NO_WELLS = "Not checked: no wells measured yet."
 CANT_READ_CELLS = "Not checked: can't read the measured cells: {reason}"
 NEEDS_BOTH = "Give every row a name and a formula, or delete it."
 NAMED_TWICE = "Duplicate row names: change one of the rows named {name}."
-MEASURED_NAME = "{name}: a measured column has this name."
+RESERVED_NAME = "{name}: the cell table already has a column with this name."
 COVERED_NAME = "{name}: a name ending in _covered is not allowed."
 GROUP_NAME = "{name} is already a column. Choose another name."
 FIX_RED = "Fix the formulas marked in red, then save."
@@ -167,7 +169,7 @@ def _path_row(label: str, value: str, hint: str) -> tuple[ui.input, ui.button]:
 
 
 def _show_open_path(box: ui.input) -> None:
-    box.value = STATE.experiment.config_path if STATE.experiment is not None else ""
+    box.value = str(STATE.experiment.config_path) if STATE.experiment is not None else ""
 
 
 def _open(path: str | Path, box: ui.input) -> None:
@@ -279,7 +281,7 @@ class _Row:
 
 class _Derived:
     def __init__(self) -> None:
-        self.config_path = ""
+        self.config_path: Path | None = None
         self.rows: list[_Row] = []
         self.selected: _Row | None = None
         self.info: pd.DataFrame | None = None
@@ -289,7 +291,7 @@ class _Derived:
         self.generation = 0
         self.checks: list[FormulaCheck] = []
         self.lines: list[ui.label] = []
-        self.measured_names: set[str] = set()
+        self.reserved: set[str] = set()
 
     def show(self, exp: Experiment, info: pd.DataFrame | None) -> None:
         if exp.config_path != self.config_path:
@@ -297,7 +299,7 @@ class _Derived:
             self.rows = [_Row(str(spec["name"]), str(spec["formula"])) for spec in exp.derived_features]
             self.selected = None
         self.info = info
-        self.measured_names = set(measured_columns(exp))
+        self.reserved = reserved_names(exp)
         self.cells = None
         self.problem = ""
         self.loading = True
@@ -472,7 +474,7 @@ class _Derived:
         self._draw_rows()
         self._update_search()
 
-    def _suggest(self, info_file: str) -> None:
+    def _suggest(self, info_file: Path) -> None:
         names = {row.name for row in self.rows}
         for spec in default_derived_features(info_file):
             if spec["name"] not in names:
@@ -493,8 +495,8 @@ class _Derived:
         for row in self.rows:
             if row.name.endswith(COVER):
                 return COVERED_NAME.format(name=row.name)
-            if row.name in self.measured_names or (cells is not None and row.name in cells.base.columns):
-                return MEASURED_NAME.format(name=row.name)
+            if row.name in self.reserved or (cells is not None and row.name in cells.base.columns):
+                return RESERVED_NAME.format(name=row.name)
             if row.name in GROUP_NAMES:
                 return GROUP_NAME.format(name=row.name)
         if any(check.stops_build for check in self.checks):
@@ -502,6 +504,8 @@ class _Derived:
         return ""
 
     def _save(self) -> None:
+        if self.config_path is None:
+            return
         refusal = self._refusal()
         if refusal:
             ui.notify(refusal, type="negative")
@@ -616,7 +620,7 @@ async def _new_experiment() -> None:
 
 class _Details:
     def __init__(self) -> None:
-        self.config_path = ""
+        self.config_path: Path | None = None
         self.values: dict[str, str] = {}
 
     def show(self, exp: Experiment) -> None:
@@ -653,7 +657,7 @@ class _Details:
 
 class _Wells:
     def __init__(self) -> None:
-        self.config_path = ""
+        self.config_path: Path | None = None
         self.exp: Experiment | None = None
         self.rows: list[dict[str, Any]] = []
         self.columns: list[str] = []
@@ -817,9 +821,17 @@ class _Wells:
     def _table(self) -> pd.DataFrame:
         return pd.DataFrame(self.rows, columns=[WELL, SAMPLE_ID, *self.columns])
 
+    def _saved_conditions(self, conditions: list[str]) -> dict[str, tuple[str, ...]]:
+        if self.exp is None:
+            return {}
+        try:
+            return read_saved_conditions(self.exp, conditions)
+        except (OSError, ValueError):
+            return {}
+
     def _issues(self) -> list[tuple[str, str]]:
         conditions = self._condition_list()
-        filled = fill_sample_ids(self._table(), conditions)
+        filled = fill_sample_ids(self._table(), conditions, self._saved_conditions(conditions))
         return list(check_metadata(filled, conditions, self.data_wells or None))
 
     def _draw_findings(self) -> None:
@@ -989,24 +1001,9 @@ class _Wells:
         for column in new_columns:
             self._add_row_column(column)
         listed = list(dict.fromkeys(str(well) for well in table[WELL]))
-        replaced: list[dict[str, Any]] = []
+        self.rows = imported_rows(self.rows, self.kept, table, self.columns)
         for well in listed:
-            existing = next((dict(row) for row in self.rows if row[WELL] == well), None)
-            stashed = self.kept.pop(well, None)
-            start = existing or stashed or {WELL: well, SAMPLE_ID: ""}
-            for column in self.columns:
-                start.setdefault(column, "")
-            for _, line in table[table[WELL] == well].iterrows():
-                row = dict(start)
-                for column in given:
-                    if column == SAMPLE_ID:
-                        if not blank(line[column]):
-                            row[SAMPLE_ID] = _whole(line[column])
-                    elif column != WELL:
-                        row[column] = line[column]
-                replaced.append(row)
-        listed_set = set(listed)
-        self.rows = [row for row in self.rows if row[WELL] not in listed_set] + replaced
+            self.kept.pop(well, None)
         self._sort()
         ui.notify(IMPORTED.format(wells=_count(len(listed), "well"), file=chosen), type="positive")
         self._draw_boxes()
@@ -1033,7 +1030,8 @@ class _Wells:
         if any(level == "error" for level, _ in self._issues()):
             ui.notify(FIX_PROBLEMS, type="negative")
             return
-        changed = split_wells(self._table(), self._condition_list())
+        conditions = self._condition_list()
+        changed = split_wells(self._table(), conditions, self._saved_conditions(conditions))
         try:
             saved = save_wells(exp, self._table(), self._condition_list())
         except (OSError, ValueError) as error:
@@ -1060,7 +1058,7 @@ def _content(derived: _Derived, details: _Details, wells: _Wells) -> None:
             ).bind_visibility_from(STATE, "experiment", backward=_has_name)
             with ui.row().classes("w-full items-end no-wrap gap-2"):
                 config_box = (
-                    ui.input("experiment.json", value=exp.config_path if exp else "")
+                    ui.input("experiment.json", value=str(exp.config_path) if exp else "")
                     .classes("grow")
                     .tooltip("Wells, conditions and settings")
                 )
@@ -1072,14 +1070,14 @@ def _content(derived: _Derived, details: _Details, wells: _Wells) -> None:
                 return
 
             data_box, browse = _path_row(
-                "Raw images (ND2 folder)", exp.data_dir, "One folder per round, as saved by the microscope"
+                "Raw images (ND2 folder)", str(exp.data_dir), "One folder per round, as saved by the microscope"
             )
             browse.on_click(lambda: _browse_folder(data_box))
             info_box, browse = _path_row(
-                "Round list (info_exp.csv)", exp.info_file, "The antibody in each channel of each round"
+                "Round list (info_exp.csv)", str(exp.info_file), "The antibody in each channel of each round"
             )
             browse.on_click(lambda: _browse_csv(info_box))
-            results_box, browse = _path_row("Results folder", exp.base_dir, "Output folder for every step")
+            results_box, browse = _path_row("Results folder", str(exp.base_dir), "Output folder for every step")
             browse.on_click(lambda: _browse_folder(results_box))
 
             rounds, problem = _read_rounds(exp)
