@@ -67,7 +67,8 @@ Windows and macOS with `fail-fast` off and uv's cache off: `uv sync --locked`, `
 `libegl1`, `libxkbcommon-x11-0` and `libdbus-1-3` with `apt-get`, for Qt; the test step adds `--cov=fouri` with a
 terminal report, a Markdown report appended to the job summary and `coverage.xml`; and a last step uploads
 `coverage.xml` to Codecov with `codecov/codecov-action@v7` and the `CODECOV_TOKEN` secret, a failed upload not failing
-the job. No coverage minimum is set. `[tool.coverage.run]` in `pyproject.toml` names `fouri` as the source and omits
+the job. No coverage minimum is set; `.github/codecov.yml` sets the Codecov badge's color range, red below 60 % and
+green from 80 %. `[tool.coverage.run]` in `pyproject.toml` names `fouri` as the source and omits
 the app's pages, the napari editors, the app's support and figure modules and `plots.py`; code run in a spawned worker
 or in a step started as a separate program counts as not covered.
 
