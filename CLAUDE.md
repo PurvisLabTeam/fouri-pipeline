@@ -90,7 +90,7 @@ step would have, `tests/conftest.py` the fixture); they cover only mistakes that
 without anyone noticing. `slow` marks a test that imports torch, Cellpose, PHATE or UMAP, `gpu` one that
 needs a CUDA GPU. The napari tests (`tests/test_viewers.py`) open a hidden napari viewer on Qt's offscreen
 platform. Their fixture replaces napari's OpenGL queries (`get_max_texture_sizes`, `get_gl_extensions`) with fixed
-values; the tests need no OpenGL context and no display. Under PyQt6 an exception escaping a Qt
+values and vispy's command flush (`GLContext.flush_commands`) with one issuing no OpenGL call; the tests need no OpenGL context and no display. Under PyQt6 an exception escaping a Qt
 callback aborts the test process, so such a test calls the editor's handler directly. ruff and mypy are configured in `pyproject.toml`: ruff uses foursight's rule
 families, the missing-docstring rules D100 to D106 applied to `src/fouri`, D107 ignored and `tests/` exempt from
 D100 to D106; mypy checks `src/fouri` in strict mode, a call into a
