@@ -1,6 +1,6 @@
 [project]
-name = "4i-pipeline"
-version = "0.1.0"
+name = "fouri-pipeline"
+version = "1.0.0"
 requires-python = "==3.12.*"
 description = "Purvis lab 4i image-analysis pipeline"
 dependencies = [
