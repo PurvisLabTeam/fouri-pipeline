@@ -43,6 +43,7 @@ STEP_NAMES = {
     Step.ARTIFACTS: "Find artifacts",
     Step.MEASURE: "Measure cells",
     Step.TABLE: "Build cell table",
+    Step.BATCH: "Batch effects",
     Step.EMBEDDING: "Embedding",
     Step.EXPORT: "Export",
 }
@@ -97,6 +98,7 @@ def make_embeddings(
     samples: Sequence[int] | None = None,
     ranking_k: int = 100,
     seed: int = 42,
+    values: str = "original",
     cells_per_sample: int = 2000,
     subsample_seed: int = 42,
     overwrite: bool = False,
@@ -116,7 +118,9 @@ def make_embeddings(
     grid = [
         Run(Method(run["method"]), int(run["dims"]), int(run["top_n"]), dict(run.get("settings", {}))) for run in runs
     ]
-    return embed_grid(exp, grid, picked, samples=samples, ranking_k=ranking_k, seed=seed, n_workers=n_workers)
+    return embed_grid(
+        exp, grid, picked, samples=samples, ranking_k=ranking_k, seed=seed, n_workers=n_workers, values=values
+    )
 
 
 def step_function(step: Step) -> Callable[..., Any]:
@@ -141,6 +145,10 @@ def step_function(step: Step) -> Callable[..., Any]:
         from fouri.measure import measure_wells
 
         return measure_wells
+    if step is Step.BATCH:
+        from fouri.batch import correct_batches
+
+        return correct_batches
     if step is Step.EXPORT:
         from fouri.export import export_cells
 
