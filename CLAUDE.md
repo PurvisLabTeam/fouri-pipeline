@@ -22,6 +22,9 @@ uv run mypy                    # type-check src/fouri
 
 # run one notebook top to bottom without touching the file in the repo
 uv run jupyter nbconvert --to notebook --execute --output-dir /tmp/nbrun 06_calculate_cell_properties.ipynb
+
+# run one step as its own program, as the app does (steps: convert segment align measure table embedding)
+uv run python -m fouri.run measure --config ~/data/4i_local_test/experiment.json --wells B02 --settings '{"overwrite": true}'
 ```
 
 There is no test suite yet. ruff and mypy are configured in `pyproject.toml`: ruff uses foursight's rule
@@ -73,10 +76,11 @@ the writing and the reading side, so change them together.
 | 07 | `fullest_df.csv`, `standard_adata.h5ad` in `base_dir` | 08 |
 | 08 | `standard_adata_sub.h5ad` in `base_dir`: the subsample with every measurement, each embedding in `.obsm` and the settings that made it in `.uns["embeddings"]`. Rerunning the subsample replaces the file and its embeddings | — |
 
-`NNN` is the 0-based `round_index`, zero-padded to 3 digits.
+`NNN` is the 0-based `round_index`, zero-padded to 3 digits. A step run through `python -m fouri.run` (the app)
+also adds a "started" and an "ended" line to `run_record.jsonl` in `base_dir` (`io.run_record_path`).
 
 File names live in `fouri/io.py` (`round_table_path`, `tmat_path`, `cell_data_path`, `label_paths`,
-`label_path`, `fullest_df_path`, `adata_path`, `adata_sub_path`), with the functions that read and write those
+`label_path`, `fullest_df_path`, `adata_path`, `adata_sub_path`, `run_record_path`), with the functions that read and write those
 files.
 
 The round table is only read through `fouri.io.read_round_table`. Reading falls back to the `df_{well}.pkl`
@@ -112,7 +116,9 @@ at the end of `info_exp.csv` are processed without redoing the earlier ones:
 Nothing tracks what an output was made from, so after a fix in 03 or a new 01 run, 06 needs `overwrite=True`.
 The checks run in the main process before work is handed out; `report.say_skipped` prints what was skipped.
 `io.write_tiff` writes to a `.partial` name and renames, so a stopped run never leaves a half-written TIFF that
-would count as done.
+would count as done. `fouri.status` (`step_status` per well, `experiment_status` for 07 and 08) applies the same
+rules, read from disk, for the app's Status page; change it with a step's skip rule. Every step takes
+`wells=` (checked and put in plate order by `Experiment.pick_wells`); `None` means every well.
 
 ## Inputs, naming and couplings
 
@@ -229,6 +235,9 @@ would count as done.
   so a run on Linux behaves like the Windows lab PCs; a worker is handed file paths, not arrays, and
   prints nothing (on Windows its prints never reach the notebook). Progress bars use `tqdm.auto`, and
   nothing prints while one is running.
+- Messages and bars go through `fouri.report` (`say`, `say_skipped`, `progress`), never `print` or tqdm directly:
+  after `report.report_to(path)` (the app, when it starts a step) they are written to that file as JSON lines
+  (message; bar open, move, close with its parent bar; `report.finished` at the end) instead of printed.
 - `.gitignore` ignores every dotfile except `.gitignore`, `.gitattributes` and `.python-version`, so a new
   dot-folder (e.g. `.claude/`) is not committed unless that rule changes.
 

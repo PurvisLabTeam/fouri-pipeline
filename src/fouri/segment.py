@@ -1,6 +1,7 @@
 """Cellpose segmentation with progress bar over an image's tiles."""
 
 import warnings
+from collections.abc import Sequence
 from pathlib import Path
 
 from tifffile import imread
@@ -10,11 +11,24 @@ from fouri.io import alignment_paths, label_path, write_tiff
 from fouri.report import progress, say, say_skipped
 
 
-def segment_wells(exp: Experiment, diameter: float = 30, allow_cpu: bool = False, overwrite: bool = False) -> None:
+def gpu_name() -> str | None:
+    import torch
+
+    gpu = torch.cuda.is_available()
+    return torch.cuda.get_device_name(0) if gpu else None
+
+
+def segment_wells(
+    exp: Experiment,
+    diameter: float = 30,
+    allow_cpu: bool = False,
+    overwrite: bool = False,
+    wells: Sequence[str] | None = None,
+) -> None:
     """Segment all the round images for all wells in the experiment."""
     worklist = {}
     skipped = []
-    for well in exp.well_list:
+    for well in exp.pick_wells(wells):
         paths = alignment_paths(exp, well)
         well_work = tuple(
             (round_index, image_path, label)
@@ -46,10 +60,12 @@ def segment_wells(exp: Experiment, diameter: float = 30, allow_cpu: bool = False
         if not allow_cpu:
             raise RuntimeError(
                 f"No GPU available to PyTorch (torch {torch.__version__}, CUDA build "
-                f"{torch.version.cuda}). If CUDA build is None, run uv sync. To run on the CPU "
-                "(slow), set allow_cpu=True"
+                f"{torch.version.cuda}). Segmenting on CPU takes significantly longer. To do it "
+                "anyway choose 'Run on the CPU' in the app or set allow_cpu=True. If this PC has "
+                "a GPU and CUDA build is None, PyTorch was installed without GPU support. Run "
+                "'uv sync'."
             )
-        say("GPU not detected, Cellpose is running on CPU (allow_cpu is set to True)")
+        say("GPU not detected, segmenting on the CPU.")
 
     model = models.CellposeModel(gpu=gpu)
 

@@ -15,6 +15,7 @@ dependencies = [
     "matplotlib>=3.11.2",
     "napari[pyqt6]>=0.9.2",
     "nd2>=0.12.0",
+    "nicegui[native]>=4.0,<5",
     "numpy>=2.5.4",
     "opencv-python-headless>=5.0.0.93",
     "pandas>=2.3.3",
@@ -44,6 +45,7 @@ dev = [
     "mypy>=2.4.1",
     "nbstripout>=0.8",
     "pandas-stubs>=3.1.0.261029",
+    "pytest>=9.2.0",
     "ruff>=0.17.3",
     "scipy-stubs>=1.18.1.1",
     "types-psutil>=7.2.2.20260906",
@@ -60,7 +62,7 @@ packages = ["src/fouri"]
 [tool.uv.sources]
 torch = [{ index = "pytorch-cu130", marker = "sys_platform == 'win32'" }]
 torchvision = [{ index = "pytorch-cu130", marker = "sys_platform == 'win32'" }]
-delve-fs = { git = "https://github.com/omar-merhebi/delve", rev = "v0.1.7+purvislab.1" }
+delve-fs = { url = "https://github.com/omar-merhebi/delve/archive/3a6ce1a79e609e687110839de45d636bcf1cff8d.tar.gz"}
 
 [[tool.uv.index]]
 name = "pytorch-cu130"
@@ -91,6 +93,8 @@ max-doc-length = 100
 [tool.mypy]
 python_version = "3.12"
 files = ["src/fouri"]
+# Find fouri as source, so a file outside it (tests/) that imports fouri is checked against it.
+mypy_path = "src"
 
 [[tool.mypy.overrides]]
 # These ship no type information and have no stub package.
@@ -100,3 +104,13 @@ module = [
     "threadpoolctl", "threadpoolctl.*",
 ]
 ignore_missing_imports = true
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = [
+    "gpu: needs a CUDA GPU",
+    "slow: imports torch or starts worker processes, more than a few seconds",
+]
+
+[project.gui-scripts]
+fouri-pipeline = "fouri.app:main"
