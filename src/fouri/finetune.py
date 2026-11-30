@@ -1,4 +1,36 @@
-"""@TODO."""
+"""Fine-tuning of Cellpose-SAM on hand-edited nucleus segmentation for the Fine-tune Cellpose step.
+
+`finetune_cellpose` is the Fine-tune Cellpose step. `training_squares` lists the training squares
+for the hand-edited rounds (`fouri.segment`) of a set of wells. `Square` is the position of a
+training square in a round.
+
+Notes
+-----
+A kept model is a directory in `fouri.models.models_dir` that has a `model.json` file and a name
+not ending in `.partial`. `finetune_cellpose` writes a kept model for each training run, named
+after the creation time in ISO 8601 basic format (e.g., `20261117T204206`). The directory contains
+two files:
+
+- `models/model`: the Cellpose model file, as written by `cellpose.train.train_seg`.
+- `model.json`: the record of the training run.
+
+The keys of `model.json`:
+
+- `created`: the creation time in ISO 8601 format to the second, local time without a UTC offset.
+- `experiment_key`: the experiment's key (`Experiment.key`).
+- `config`: the path to the experiment's `experiment.json` file (`Experiment.config_path`).
+- `wells`: the sorted 0-based round indices of the rounds with a training square, keyed by well.
+  Only the wells with a training square are listed.
+- `squares`: the number of training squares found, the squares excluded by Cellpose included.
+- `n_epochs`: the number of training epochs.
+
+    {"created": "2026-11-17T20:42:06", "experiment_key": "test",
+     "config": "/data/4i/experiment.json", "wells": {"B02": [0, 2], "C02": [1]},
+     "squares": 3, "n_epochs": 100}
+
+While training runs, the directory is named `<name>.partial`, `<name>` being the creation time. A
+directory in `fouri.models.models_dir` ending in `.partial` is an unfinished model.
+"""
 
 from __future__ import annotations
 
@@ -31,6 +63,20 @@ LEFTOVER_AGE: Final[dt.timedelta] = dt.timedelta(hours=24)
 
 @dataclass(frozen=True)
 class Square:
+    """A training square (`training_squares`) located in a hand-edited round (`fouri.segment`).
+
+    Attributes
+    ----------
+    well : str
+        The well, zero-padded (e.g., `B02`).
+    round_index : int
+        The 0-based round index.
+    rows : slice
+        The rows of the square in the round's images, `SQUARE_SIZE` rows long.
+    columns : slice
+        The columns of the square in the round's images, `SQUARE_SIZE` columns long.
+    """
+
     well: str
     round_index: int
     rows: slice
@@ -55,12 +101,40 @@ class _TrainingLog(logging.Handler):
             removed = int(text.split()[0])
             fewest = text.partition("(")[2].partition(")")[0]
             if removed == self.squares:
-                raise ValueError(f"Every square has fewer than {fewest} nuclei, which is the minimum CellPose allows.")
-            say(f"Cellpose excluded {removed} of {self.squares} squares with less than {fewest} nuclei.")
+                raise ValueError(f"Every square has fewer than {fewest} nuclei, which is the minimum Cellpose allows.")
+            say(f"Cellpose excluded {removed} of {self.squares} squares with fewer than {fewest} nuclei.")
 
 
 def training_squares(exp: Experiment, wells: Sequence[str]) -> list[Square]:
-    """@TODO."""
+    """List the training squares for the corrected regions in the hand-edited rounds of the wells.
+
+    A hand-edited round is a round with an original Cellpose label file (`fouri.segment`). A
+    corrected region is a 4-connected region (pixels sharing an edge excluding pixels on a diagonal)
+    of the pixels where the round's label file differs from the original Cellpose label file. Each
+    training square is `SQUARE_SIZE` by `SQUARE_SIZE` pixels, centered on the bounding box of a
+    corrected region. A square that would extend past an edge of the label image is moved inside the
+    image. Along an axis shorter than `SQUARE_SIZE`, the square starts at 0 and extends past the
+    image.
+
+    Only the rounds in the well's round table are read. `fouri.io.read_round_table` raises
+    `FileNotFoundError` for a well without a round table file.
+
+    Parameters
+    ----------
+    exp : Experiment
+        The Experiment that holds the files.
+    wells : Sequence[str]
+        The wells, zero-padded (e.g., `B02`).
+
+    Returns
+    -------
+    list[Square]
+        The training squares, ordered by well as in `wells`, then by round index.
+
+    Notes
+    -----
+    `wells` is not checked against `well_list`. The alignment channel images are not read.
+    """
     squares = []
     for well in wells:
         for round_index, _ in enumerate(alignment_paths(exp, well)):
@@ -90,11 +164,68 @@ def training_squares(exp: Experiment, wells: Sequence[str]) -> list[Square]:
 
 
 def finetune_cellpose(exp: Experiment, n_epochs: int = 100, wells: Sequence[str] | None = None) -> Path:
-    """@TODO."""
+    """Fine-tune Cellpose-SAM on the training squares of the chosen wells and keep the model.
+
+    `n_epochs` is checked first. `Experiment.choose_wells` then raises `ValueError` for a well not
+    in `well_list`. The CUDA GPU is checked before any file is read. `training_squares` lists the
+    training squares. `fouri.io.read_round_table` raises `FileNotFoundError` for a chosen well
+    without a round table file. A chosen well without a training square is reported and excluded.
+    The numbers of squares, rounds, and wells trained on are reported.
+
+    Each square is cropped from the round's alignment channel image and label file. A copy of
+    Cellpose-SAM is trained on every square with `cellpose.train.train_seg`, with no square held
+    out. Training uses Cellpose's default settings except `n_epochs`. Cellpose excludes each square
+    with fewer nuclei than Cellpose's `min_train_masks`. The number of squares excluded is reported.
+    When Cellpose excludes every square, training ends with `ValueError`.
+
+    Before training, each unfinished model (a directory ending in `.partial`) in
+    `fouri.models.models_dir` is removed when the directory and every path in the directory were
+    last modified more than `LEFTOVER_AGE` ago. The directories removed are reported by name. Each
+    unfinished model modified within `LEFTOVER_AGE` is kept and reported by name.
+
+    The kept model's directory is written as `<name>.partial`, `<name>` being the creation time. The
+    directory is renamed to `<name>` after `model.json` is written. The layout of the directory is
+    in the module's `Notes`. The directory `<name>.partial` is removed if loading Cellpose,
+    training, writing `model.json`, or the rename raises. `Path.mkdir` raises `FileExistsError` when
+    `<name>.partial` exists.
+
+    A handler on the `cellpose.train` logger advances the progress bar at each epoch line of
+    Cellpose's training log. An epoch line starts with the epoch number and a comma and contains
+    `train_loss=`. Cellpose logs an epoch line at epoch 0, epoch 5, and every 10th epoch.
+    `Stopped` from the bar ends training at the next epoch line. The bar is advanced to `n_epochs`
+    when training ends. When no epoch line is recognized, a message reports that the bar did not
+    move and that Stop did not work, with the Cellpose version. The kept model is reported by the
+    name `fouri.models.shown_name` returns.
+
+    Parameters
+    ----------
+    exp : Experiment
+        The Experiment that holds the wells.
+    n_epochs : int, default=100
+        The number of training epochs. Must be at least 1.
+    wells : Sequence[str] | None, default=None
+        The wells to train on. None for every well in `well_list`.
+
+    Returns
+    -------
+    Path
+        The path to the kept model's directory.
+
+    Raises
+    ------
+    ValueError
+        If `n_epochs` is below 1, or no chosen well has a training square (the message names the
+        chosen wells).
+    RuntimeError
+        If no CUDA GPU is available to PyTorch.
+    FileExistsError
+        If a file or directory named after the creation time exists in `fouri.models.models_dir`.
+        No directory is created.
+    """
     if n_epochs < 1:
         raise ValueError(f"n_epochs must be >= 1; got {n_epochs}")
 
-    wells = exp.pick_wells(wells)
+    wells = exp.choose_wells(wells)
 
     import torch
 

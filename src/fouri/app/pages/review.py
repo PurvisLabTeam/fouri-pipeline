@@ -1,4 +1,11 @@
-"""The Review in napari page."""
+"""The Review in napari page.
+
+The page has a card for each napari editor in `fouri.app.editors.EDITORS`: segmentation, alignment,
+and artifacts. Open starts the card's editor on the chosen well in a subprocess
+(`fouri.app.editors.run_editor`). Open is disabled while the card's editor is running. When an
+editor cannot start or exits with a nonzero exit code, the card shows the error or the editor's
+last printed line.
+"""
 
 from __future__ import annotations
 
@@ -12,15 +19,14 @@ from fouri.app.state import STATE
 from fouri.metadata import plate_sort_key
 
 SECTION_TITLE = "text-[1.05rem] font-semibold"
-INTRO = (
-    "A run never waits for hand work: run the steps, review here afterwards, "
-    "then rerun Measure cells with Overwrite on for the wells you changed."
-)
-NO_WELLS = "No well to pick: the experiment has no wells. Add them on the Experiment page."
+INTRO = "Review after the steps run, then rerun Measure cells with Overwrite on for the wells you changed."
+NO_WELLS = "No well to choose: the experiment has no wells. Add them on the Experiment page."
 
 
 @dataclass
 class EditorCard:
+    """State of an editor's card, held in `CARDS` and shared by every browser tab."""
+
     running: bool = False
     problem: str = ""
 
@@ -73,6 +79,7 @@ def _card(editor: str, config: str, wells: list[str]) -> None:
 
 @ui.page("/review")
 def review_page() -> None:
+    """Build the Review in napari page, or a link to the Experiment page with no experiment open."""
     with page_frame("Review in napari"):
         ui.label("Review in napari").classes("page-title")
         exp = STATE.experiment

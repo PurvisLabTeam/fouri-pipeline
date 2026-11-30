@@ -1,8 +1,17 @@
-"""The Embedding page."""
+"""The Embedding page: the embeddings of the subsample and the embedding set-up.
+
+The view tab plots an embedding of the `standard_adata_sub.h5ad` file, with the cells colored by a
+marker or a group, and lists the embedding's record. A note above the embedding states when the
+subsample was drawn from an earlier cell table. The set-up tab sets the features, samples,
+`ranking_k`, `top_n`, and runs of the embedding set-up, ranks the chosen features on the subsample
+(`fouri.embedding.rank_features`), estimates the run time of the ticked runs, and saves the set-up
+under `app.embedding` (`fouri.embedding_setup`). With no set-up saved, the set-up tab opens on the
+default set-up of every feature and every sample. Without a subsample, the set-up tab offers the
+features of the measured cells and ranks no feature.
+"""
 
 from __future__ import annotations
 
-import copy
 from collections import Counter
 from dataclasses import dataclass, field
 from typing import Any, cast
@@ -17,7 +26,6 @@ from fouri.app.cells import CONDITION, Cells, add_groups, load_cells
 from fouri.app.embedding_figures import LONGEST, SHORTEST, box_shape, data_proportions
 from fouri.app.embeddings import (
     COMBAT,
-    DEFAULT_SETUP,
     ORIGINAL,
     RECORDS,
     embedding_keys,
@@ -41,7 +49,7 @@ from fouri.app.steps import default
 from fouri.app.theme import on_white_panel, restyle
 from fouri.config import Experiment
 from fouri.embedding import Method, Run, rank_features, run_key
-from fouri.embedding_setup import SETTING_LABELS, saved_setup, setup_runs
+from fouri.embedding_setup import SETTING_LABELS, default_setup, saved_setup, setup_runs
 from fouri.io import COMBAT_LAYER, adata_sub_path, read_info_file
 from fouri.parallel import error_in_words
 from fouri.plots import plot_embedding
@@ -64,40 +72,43 @@ CORRECTED_NOTE = (
 )
 VALUES_CHOICES = {ORIGINAL: "Original", COMBAT: "ComBat-corrected"}
 VALUES_GONE = (
-    "The saved set-up uses ComBat-corrected values, which the subsample no longer has. Saving uses the original "
-    "values."
+    "The saved set-up uses ComBat-corrected values, but the subsample holds none. Saving uses the original values."
 )
 
 VIEW_TAB = "View embeddings"
 SETUP_TAB = "Set up an embedding"
 INDEPENDENT = "Leave out DNA and EdU to keep them as an independent check on the embedding."
+MAX_CHIPS = 10
+FEATURES_CHOSEN = "{chosen} of {offered} features chosen"
 VALUES_HINT = "Enter one or more values separated by commas (e.g. 40, 80); one embedding is made per combination."
-RANKING_TITLE = "Feature ranking: Laplacian score on the picked features' neighbor graph (lower = smoother)"
+RANKING_TITLE = "Feature ranking: Laplacian score on the chosen features' neighbor graph (lower = smoother)"
 NO_SUBSAMPLE = (
-    "No subsample yet, so no ranking. Save the set-up and run Embedding on the Run page: it makes the "
-    "subsample first, then these embeddings."
+    "No subsample yet. Save the set-up and run Embedding on the Run page to draw the subsample and compute these "
+    "embeddings. The ranking appears once the subsample exists."
 )
-NO_SAMPLE_IDS = "The wells in experiment.json have no sample IDs, so there are no samples to pick."
-PICK_FEATURE = "Pick at least one feature."
-PICK_SAMPLE = "Pick at least one sample."
+NO_SAMPLE_IDS = "The wells in experiment.json have no sample IDs. Set sample IDs on the Experiment page."
+CHOOSE_FEATURE = "Choose at least one feature."
+CHOOSE_SAMPLE = "Choose at least one sample."
 NONE_TICKED = "No embeddings ticked."
 CANT_READ = "The saved set-up can't be read: {reason} Save to replace it."
 RANKING_FAILED = "Can't rank the features: {error}"
 K_TITLE = "Neighbors (k) for the ranking"
-K_TOO_LARGE = "ranking_k must be 4 or more and below the number of cells ranked ({cells:,}); got {k}."
+K_TOO_LARGE = (
+    "Neighbors (k) must be at least 4 and below the number of cells ranked ({cells:,}). The value entered is {k}."
+)
 TOP_N_TITLE = "Top N"
 RANKING_COLUMNS = [
     {"name": "place", "label": "Place", "field": "place", "align": "right"},
     {"name": "feature", "label": "Feature", "field": "feature", "align": "left"},
     {"name": "score", "label": "Score", "field": "score", "align": "right"},
-    {"name": "picked", "label": "Picked", "field": "picked", "align": "center"},
+    {"name": "chosen", "label": "Chosen", "field": "chosen", "align": "center"},
 ]
 RUN_COLUMNS = [
     {"name": "method", "label": "Method", "field": "method", "align": "left"},
     {"name": "dims", "label": "Dims", "field": "dims", "align": "left"},
     {"name": "top_n", "label": "Top N", "field": "top_n", "align": "right"},
     {"name": "settings", "label": "Settings", "field": "settings", "align": "left", "style": "white-space: normal"},
-    {"name": "about", "label": "About", "field": "about", "align": "right"},
+    {"name": "about", "label": "Estimated time", "field": "about", "align": "right"},
 ]
 
 
@@ -132,7 +143,7 @@ def _empty_state() -> None:
     with ui.card().classes("p-8 items-center gap-3 max-w-xl mx-auto mt-10"):
         ui.icon("bubble_chart").classes("text-5xl muted")
         ui.label("No embedding yet").classes("text-[1.05rem] font-semibold")
-        ui.label("Set them up in the Set up an embedding tab, then run Embedding on the Run page.").classes(
+        ui.label("Use the Set up an embedding tab, then run Embedding on the Run page.").classes(
             "text-sm muted text-center"
         )
 
@@ -179,7 +190,7 @@ def _view_tab(adata: ad.AnnData, exp: Experiment) -> None:
                 marker_box = ui.select(list(menu), value=view.marker, label="Marker", with_input=True).classes(
                     "w-7/12"
                 )
-                measure_box = ui.select(list(menu[view.marker]), value=view.measure, label="measure").classes("w-5/12")
+                measure_box = ui.select(list(menu[view.marker]), value=view.measure, label="Measure").classes("w-5/12")
             corrected_box = ui.switch("Corrected values", value=view.corrected, on_change=lambda e: correct(e.value))
             corrected_box.set_visibility(has_combat)
             group_box = ui.select(groups, value=view.group, label="Group").classes("w-full")
@@ -353,7 +364,7 @@ def _listed(heading: str, items: list[str]) -> str:
 
 
 def _left_out(features: list[str], samples: list[int], where: str) -> str:
-    return _listed(f"Not in {where}, so left out:", [*features, *(f"sample {sample}" for sample in samples)])
+    return _listed(f"Excluded, not in {where}:", [*features, *(f"sample {sample}" for sample in samples)])
 
 
 def _not_saved(error: Exception) -> str:
@@ -386,15 +397,15 @@ class _SetupTab:
             self.unreadable = ""
         except ValueError as error:
             saved, self.unreadable = None, CANT_READ.format(reason=error)
-        setup = copy.deepcopy(saved if saved is not None else DEFAULT_SETUP)
-        chosen = set(setup["picked"])
-        self.picked = [column for column in self.options if column in chosen]
+        setup = saved if saved is not None else default_setup(list(self.options), list(self.samples))
+        chosen = set(setup["chosen"])
+        self.chosen = [column for column in self.options if column in chosen]
         self.left_out = ""
         if saved is None:
-            self.picked_samples = list(self.samples)
+            self.chosen_samples = list(self.samples)
         else:
-            self.picked_samples = [sample for sample in self.samples if sample in set(setup["samples"])]
-            missing_features = [feature for feature in setup["picked"] if feature not in self.options]
+            self.chosen_samples = [sample for sample in self.samples if sample in set(setup["samples"])]
+            missing_features = [feature for feature in setup["chosen"] if feature not in self.options]
             missing_samples = [sample for sample in setup["samples"] if sample not in self.samples]
             if missing_features or missing_samples:
                 self.left_out = _left_out(missing_features, missing_samples, self.where)
@@ -418,19 +429,25 @@ class _SetupTab:
                 self.unreadable_line.set_visibility(bool(self.unreadable))
                 self.left_out_line = ui.label(self.left_out).classes("text-sm text-warning whitespace-pre-wrap")
                 self.left_out_line.set_visibility(bool(self.left_out))
-                ui.select(
-                    self.options,
-                    value=list(self.picked),
-                    multiple=True,
-                    with_input=True,
-                    label="Features for the neighbor graph",
-                    on_change=self.new_picked,
-                ).props("use-chips").classes("w-full")
+                with ui.row().classes("w-full no-wrap items-center gap-1"):
+                    self.feature_field = ui.select(
+                        self.options,
+                        value=list(self.chosen),
+                        multiple=True,
+                        with_input=True,
+                        label="Features for the neighbor graph",
+                        on_change=self.new_picked,
+                    ).classes("grow min-w-0")
+                    ui.button("All", on_click=lambda: self.feature_field.set_value(list(self.options))).props(
+                        "flat dense no-caps"
+                    )
+                    ui.button("None", on_click=lambda: self.feature_field.set_value([])).props("flat dense no-caps")
+                self.show_chosen()
                 ui.label(INDEPENDENT).classes("text-xs muted -mt-1")
                 if self.samples:
                     ui.select(
                         self.samples,
-                        value=list(self.picked_samples),
+                        value=list(self.chosen_samples),
                         multiple=True,
                         label="Samples",
                         on_change=self.new_samples,
@@ -536,9 +553,9 @@ class _SetupTab:
         if problem is not None:
             box.error, box.refusal = _sentence(problem), f"{TOP_N_TITLE}: {problem}"
         else:
-            high = [n for n in box.values if n > len(self.picked)]
-            picked = _count(len(self.picked), "picked feature")
-            box.error = box.refusal = f"Top N {high[0]} is more than the {picked}." if high else None
+            high = [n for n in box.values if n > len(self.chosen)]
+            chosen = _count(len(self.chosen), "chosen feature")
+            box.error = box.refusal = f"Top N {high[0]} is more than the {chosen}." if high else None
         box.element.error = box.error
 
     def check(self, box: _Box) -> None:
@@ -550,7 +567,8 @@ class _SetupTab:
     async def new_picked(self, e: ValueChangeEventArguments[Any]) -> None:
         e.sender.run_method("updateInputValue", "")
         chosen = set(e.value or [])
-        self.picked = [column for column in self.options if column in chosen]
+        self.chosen = [column for column in self.options if column in chosen]
+        self.show_chosen()
         self.check_top_n()
         self.list_runs()
         self.show_used()
@@ -558,7 +576,7 @@ class _SetupTab:
 
     async def new_samples(self, e: ValueChangeEventArguments[Any]) -> None:
         chosen = set(e.value or [])
-        self.picked_samples = [sample for sample in self.samples if sample in chosen]
+        self.chosen_samples = [sample for sample in self.samples if sample in chosen]
         self.list_runs()
         await self.rank()
 
@@ -602,15 +620,15 @@ class _SetupTab:
 
     def cell_count(self) -> int:
         if self.adata is None:
-            return self.cells_per_sample * len(self.picked_samples)
-        return sum(self.cells_in.get(sample, 0) for sample in self.picked_samples)
+            return self.cells_per_sample * len(self.chosen_samples)
+        return sum(self.cells_in.get(sample, 0) for sample in self.chosen_samples)
 
     def settings_text(self, one: Run) -> str:
         labels = SETTING_LABELS[one.method]
         return ", ".join(f"{labels.get(name, name)} {value}" for name, value in one.settings.items())
 
     def list_runs(self) -> None:
-        top_n = [n for n in self.top_n.values if n <= len(self.picked)]
+        top_n = [n for n in self.top_n.values if n <= len(self.chosen)]
         runs = setup_runs({"top_n": top_n, "methods": self.chosen_methods()})
         cells = self.cell_count()
         self.seconds = {}
@@ -654,11 +672,20 @@ class _SetupTab:
             f"{_count(len(ticked), 'embedding')}, about {time_text(total)}{cells} ({parallel} in parallel on this PC)."
         )
 
+    def show_chosen(self) -> None:
+        field = self.feature_field
+        if len(self.chosen) > MAX_CHIPS:
+            field.props(remove="use-chips")
+            field.props["display-value"] = FEATURES_CHOSEN.format(chosen=len(self.chosen), offered=len(self.options))
+        else:
+            field.props(remove="display-value")
+            field.props("use-chips")
+
     def show_used(self) -> None:
         self.used.clear()
         if not self.order:
             return
-        chosen = set(self.picked)
+        chosen = set(self.chosen)
         in_order = [feature for feature in self.order if feature in chosen]
         shown = 0
         with self.used:
@@ -671,10 +698,10 @@ class _SetupTab:
                 shown = n
 
     def ranking_problem(self) -> str | None:
-        if not self.picked:
-            return PICK_FEATURE
-        if not self.picked_samples:
-            return PICK_SAMPLE
+        if not self.chosen:
+            return CHOOSE_FEATURE
+        if not self.chosen_samples:
+            return CHOOSE_SAMPLE
         return self.k_problem()
 
     def k_problem(self) -> str | None:
@@ -702,7 +729,7 @@ class _SetupTab:
                 self.spinner.visible = True
                 try:
                     scores = await run.io_bound(
-                        rank_features, self.adata, list(self.picked), list(self.picked_samples), k, self.values
+                        rank_features, self.adata, list(self.chosen), list(self.chosen_samples), k, self.values
                     )
                 except Exception as error:
                     if asked == self.wanted:
@@ -723,10 +750,10 @@ class _SetupTab:
             self.ranking_table.rows = []
         else:
             self.order = [str(feature) for feature in scores.index]
-            chosen = set(self.picked)
-            places = sorted(self.order.index(feature) + 1 for feature in self.picked if feature in self.order)
+            chosen = set(self.chosen)
+            places = sorted(self.order.index(feature) + 1 for feature in self.chosen if feature in self.order)
             self.status.text = (
-                f"{_count(self.cell_count(), 'cell')}. Picked features rank {', '.join(map(str, places))} "
+                f"{_count(self.cell_count(), 'cell')}. Chosen features rank {', '.join(map(str, places))} "
                 f"of {len(self.order)}."
             )
             self.ranking_table.rows = [
@@ -734,7 +761,7 @@ class _SetupTab:
                     "place": place,
                     "feature": self.options.get(str(feature), str(feature)),
                     "score": f"{float(score):.4f}",
-                    "picked": "✓" if str(feature) in chosen else "",
+                    "chosen": "✓" if str(feature) in chosen else "",
                 }
                 for place, (feature, score) in enumerate(scores.items(), start=1)
             ]
@@ -742,10 +769,10 @@ class _SetupTab:
         self.show_used()
 
     def refusal(self) -> str | None:
-        if not self.picked:
-            return PICK_FEATURE
-        if not self.picked_samples:
-            return PICK_SAMPLE
+        if not self.chosen:
+            return CHOOSE_FEATURE
+        if not self.chosen_samples:
+            return CHOOSE_SAMPLE
         k_problem = self.k_problem()
         if k_problem is not None:
             return k_problem
@@ -762,8 +789,8 @@ class _SetupTab:
             ui.notify(refusal, type="negative")
             return
         setup = {
-            "picked": list(self.picked),
-            "samples": list(self.picked_samples),
+            "chosen": list(self.chosen),
+            "samples": list(self.chosen_samples),
             "ranking_k": self.k,
             "top_n": list(self.top_n.values),
             "methods": self.chosen_methods(),
@@ -799,6 +826,7 @@ def _setup_tab(exp: Experiment, adata: ad.AnnData | None) -> None:
 
 @ui.page("/embedding")
 def embedding_page() -> None:
+    """Build the Embedding page (`/embedding`), on the view tab when an embedding exists."""
     with page_frame("Embedding"):
         exp = STATE.experiment
         if exp is None:

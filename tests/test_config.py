@@ -15,10 +15,10 @@ def _written(folder: Path, config: dict[str, Any]) -> Experiment:
     return load_config(path, announce=False)
 
 
-def test_pick_wells_none_gives_plate_order_without_repeats(tmp_path: Path) -> None:
+def test_choose_wells_none_gives_plate_order_without_repeats(tmp_path: Path) -> None:
     exp = _written(tmp_path, {**CONFIG, "well_list": ["C02", "B02", "B03", "B02"]})
 
-    assert exp.pick_wells(None) == ["B02", "B03", "C02"]
+    assert exp.choose_wells(None) == ["B02", "B03", "C02"]
 
 
 def test_an_interrupted_save_leaves_experiment_json_whole(experiment: Experiment) -> None:

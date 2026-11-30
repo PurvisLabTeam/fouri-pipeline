@@ -1,10 +1,13 @@
-"""A run started from the app: its steps one after another, each as its own program.
+"""Runs of pipeline steps started from the app, each step in a subprocess.
 
-Each step is started through ``python -m fouri.run`` and reports to a progress file of JSON lines
-(see ``fouri.report``). A run's files sit in one folder under the system's temporary folder,
-``fouri-app/<run id>/``: ``<step>.jsonl`` per step, its stop file beside it, and everything the
-step program printed in ``<step>.log``. Nothing here builds a page: the Run page and the header
-read a ``Run``'s progress.
+`Run` starts the steps of a run in sequence, each through `python -m fouri.run`, and reads each
+step's progress file (`fouri.report`). A run's files are in `fouri-app/<run id>/` under the system's
+temporary directory. For each step, the directory holds the settings file `<step>.settings.json`,
+the progress file `<step>.jsonl`, the stop file `<step>.jsonl.stop` after a stop, and the step's
+standard output and standard error in `<step>.log`. The run id is the run's start time in ISO 8601
+basic format (e.g., `20261109T173005`), with `-2`, `-3`, and so on appended when a directory of that
+name exists. `read_progress` reads the new lines of a progress file. `time_left` estimates the time
+left for a bar.
 """
 
 from __future__ import annotations
@@ -35,11 +38,7 @@ PRINTED_NOTHING = "No output on stdout or stderr."
 
 @dataclass(frozen=True)
 class StepRequest:
-    """One step of a run: the step, its wells and its settings.
-
-    ``images`` is how many images Segment nuclei has to segment, counted when the run was asked
-    for, so its time left can go by image; None for every other step, or when it was not counted.
-    """
+    """A step requested for a run, with the wells and settings passed to the step's subprocess."""
 
     step: Step
     wells: list[str] | None
@@ -49,7 +48,7 @@ class StepRequest:
 
 @dataclass
 class Bar:
-    """One progress bar a step reported, as of its latest line."""
+    """A progress bar reported by a step, as of the bar's latest line in the progress file."""
 
     bar: int
     parent: int | None
@@ -64,11 +63,7 @@ class Bar:
 
 
 def time_left(bar: Bar, now: float) -> float | None:
-    """Return a bar's seconds left at its rate so far, or None before a rate exists.
-
-    The items left times the seconds per item done so far, less the seconds since the latest line,
-    never below 0. A bar with no total, nothing done yet, or closed has no time left.
-    """
+    """Return a bar's seconds left, or None when the bar is closed or has no total or rate yet."""
     if bar.closed or bar.total is None or bar.done <= 0 or bar.started is None or bar.updated is None:
         return None
     per_item = (bar.updated - bar.started) / bar.done
@@ -77,7 +72,7 @@ def time_left(bar: Bar, now: float) -> float | None:
 
 @dataclass
 class StepProgress:
-    """What one step of a run has reported so far."""
+    """Progress reported so far by a step of a run."""
 
     step: Step
     bars: dict[int, Bar] = field(default_factory=dict)
@@ -88,7 +83,7 @@ class StepProgress:
 
 
 def read_progress(path: Path, offset: int) -> tuple[list[dict[str, Any]], int]:
-    """Return the whole lines written after ``offset``, parsed, and the offset past the last."""
+    """Return the complete JSON lines of a progress file after byte `offset`, and the end offset."""
     try:
         with open(path, "rb") as f:
             f.seek(offset)
@@ -141,6 +136,7 @@ def _take(progress: StepProgress, line: dict[str, Any]) -> None:
 
 
 def printed_error(log: Path) -> str:
+    """Return the exception of the last traceback in a step's printed output, else the last line."""
     try:
         lines = log.read_text(encoding="utf-8", errors="replace").splitlines()
     except OSError:
@@ -193,7 +189,7 @@ def _quiet() -> dict[str, Any]:
 
 
 class Run:
-    """A run: its steps started one after another, each as its own program."""
+    """A run of steps in sequence, each in a subprocess. `ValueError` if `requests` is empty."""
 
     run_id: str
     progress: list[StepProgress]
@@ -258,7 +254,7 @@ class Run:
             with open(settings_file, "w", encoding="utf-8") as fh:
                 json.dump(request.settings, fh, indent=2)
 
-            self._log = open(log_file, "wb")  # noqa: SIM115 (closed when the step ends)
+            self._log = open(log_file, "wb")  # noqa: SIM115
             self._process = subprocess.Popen(
                 argv, stdin=subprocess.DEVNULL, stdout=self._log, stderr=subprocess.STDOUT, env=environment, **_quiet()
             )
@@ -273,14 +269,14 @@ class Run:
             self._log = None
 
     def start(self) -> None:
-        """Start the first step's program."""
+        """Start the first step's subprocess, raising `RuntimeError` if the run has started."""
         if self._current >= 0:
             raise RuntimeError("This run has already started.")
         self.folder.mkdir(parents=True, exist_ok=True)
         self._start_step(0)
 
     def poll(self) -> None:
-        """Read new progress lines, and start the next step when the current one ended done."""
+        """Read new progress lines, and start the next step when the running step ends `done`."""
         if self._process is None:
             return
         progress = self.progress[self._current]
@@ -306,12 +302,12 @@ class Run:
             self._start_step(self._current + 1)
 
     def stop(self) -> None:
-        """Create the running step's stop file."""
+        """Create the running step's stop file, and start no further step."""
         self._stopped = True
         if self._process is not None:
             report.stop_path(self._progress_file(self._current)).touch()
 
     @property
     def finished(self) -> bool:
-        """Return whether no step is running and none is left to start."""
+        """Whether the run has started and no step's subprocess is running."""
         return self._current >= 0 and self._process is None

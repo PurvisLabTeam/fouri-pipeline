@@ -1,4 +1,13 @@
-"""The Models page."""
+"""The Models page: the fine-tuned Cellpose models and fine-tuning.
+
+The page counts the corrected regions saved (`fouri.app.finetuning.corrected_regions`) and lists the
+kept models (`fouri.models.kept_models`), naming the models left out for an unreadable `model.json`
+file. Delete removes a kept model after a confirmation. The Fine-tune button starts Fine-tune
+Cellpose (`fouri.finetune.finetune_cellpose`) on the chosen wells as a run of one step and opens the
+Run page. Fine-tune and Delete are disabled while a run is going. Fine-tune is also disabled until
+the GPU check ends, on a PC without a CUDA GPU, and while Epochs is not an integer of 1 or more. The
+wells chosen and Epochs are kept between pages (`fouri.app.state.kept_choices`).
+"""
 
 from __future__ import annotations
 
@@ -29,12 +38,13 @@ MODEL_GRID = "auto auto minmax(0,1fr) auto"
 DELETE = "Delete {name}? This can't be undone."
 DELETED = "Deleted {name}."
 EPOCHS_ERROR = "Enter a whole number of 1 or more."
-PICK_WELL = "Pick at least one well."
+CHOOSE_WELL = "Choose at least one well."
 CHECKING_GPU = "Checking for a GPU…"
 NO_GPU = "Fine-tuning needs a CUDA GPU, and this PC has none."
 
 
 def regions_text(regions: Regions) -> str:
+    """Return the line giving the corrected regions and each well's rounds, or `NO_REGIONS`."""
     if not regions.count:
         return NO_REGIONS
     wells = ", ".join(f"{well} ({', '.join(names)})" for well, names in regions.rounds.items())
@@ -42,6 +52,7 @@ def regions_text(regions: Regions) -> str:
 
 
 def epochs(value: object) -> int | None:
+    """Return the Epochs value as an int, or None for a bool, non-integer, or number below 1."""
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         return None
     if not float(value).is_integer() or value < 1:
@@ -54,9 +65,9 @@ class _ModelsPage:
         self.exp = exp
         wells = sorted({normalize_well(well) for well in exp.well_list}, key=plate_sort_key)
         self.kept = kept_choices("models")
-        was_picked = self.kept.get("picked", {})
-        self.picked = {well: was_picked.get(well, True) for well in wells}
-        self.kept["picked"] = self.picked
+        was_chosen = self.kept.get("chosen", {})
+        self.chosen = {well: was_chosen.get(well, True) for well in wells}
+        self.kept["chosen"] = self.chosen
         self.kept.setdefault("epochs", default(Step.FINETUNE, "n_epochs"))
         self.delete_buttons: list[ui.button] = []
 
@@ -71,7 +82,7 @@ class _ModelsPage:
             ui.label("Fine-tuned models").classes(SUBHEADING)
             self.models = ui.column().classes("w-full gap-1")
             ui.label("Fine-tune").classes(SUBHEADING)
-            wells_card(self.exp, self.picked)
+            wells_card(self.exp, self.chosen)
             self.epochs = (
                 ui.number(
                     "Epochs",
@@ -170,9 +181,9 @@ class _ModelsPage:
         n_epochs = epochs(self.epochs.value)
         if run_going() or STATE.checking_gpu or STATE.gpu is None or n_epochs is None:
             return
-        wells = [well for well, on in self.picked.items() if on]
+        wells = [well for well, on in self.chosen.items() if on]
         if not wells:
-            ui.notify(PICK_WELL, type="warning")
+            ui.notify(CHOOSE_WELL, type="warning")
             return
         try:
             started = Run(self.exp.config_path, [StepRequest(Step.FINETUNE, wells, {"n_epochs": n_epochs})])
@@ -186,6 +197,7 @@ class _ModelsPage:
 
 @ui.page("/models")
 def models_page() -> None:
+    """Build the Models page (`/models`): the kept models, corrected regions, and Fine-tune."""
     with page_frame("Models"):
         exp = STATE.experiment
         if exp is None:

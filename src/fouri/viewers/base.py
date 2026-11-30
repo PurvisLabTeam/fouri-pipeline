@@ -1,4 +1,16 @@
-"""@TODO."""
+"""Base class of the napari editors: the docked panel, well and round switching, and shortcuts.
+
+`BaseViewer` opens a napari viewer on a well with a docked panel: the Well and Round dropdowns,
+arrow buttons, the editor's own tools, Undo and Save, and the list of shortcuts
+(`KeyboardShortcuts`). The rounds offered are read from the well's round table
+(`fouri.io.read_round_table`). A `round_name` not offered for the well is replaced by the first
+round offered, with the reason in the prompt. A well switch keeps the round shown when the round is
+offered for the new well. Before a well switch and before the window closes, a question with Save,
+Discard, and Cancel names the rounds with unsaved edits. A round switch shows the question only in
+an editor with `asks_on_round_switch` true. When Save is chosen and the save fails, the switch or
+the close is canceled. A switch that fails while loading leaves the previous well and round shown.
+Prompts and errors are shown in the canvas text overlay.
+"""
 
 from __future__ import annotations
 
@@ -21,6 +33,8 @@ PROMPT_WIDTH = 70
 
 
 class KeyboardShortcuts(StrEnum):
+    """Keyboard shortcuts bound in every editor. Each member's value is the napari key binding."""
+
     SAVE = "Shift+S"
     UNDO = "Ctrl+Z"
     ROUND_PREVIOUS = "Up"
@@ -34,6 +48,8 @@ class KeyboardShortcuts(StrEnum):
 
 
 class BaseViewer(abc.ABC):
+    """Abstract napari editor opened on `well` at `round_name`, else at the default round."""
+
     viewer: napari.Viewer
     exp: Experiment
     well: str
@@ -115,6 +131,7 @@ class BaseViewer(abc.ABC):
         self.show_well(well, round_name if round_name is not None else self._start_round())
 
     def show_well(self, well: str, round_name: str | None = None) -> None:
+        """Show a well at `round_name`; on a load error, restore the previous well and re-raise."""
         round_table = read_round_table(self.exp, well)
         choices = self._round_choices(round_table)
         refused = None
@@ -146,6 +163,7 @@ class BaseViewer(abc.ABC):
         self.show_round(round_name)
 
     def show_round(self, round_name: str) -> None:
+        """Show a round of the well shown and select the round in the Round dropdown."""
         self._load_round(round_name)
         self.round_name = round_name
         self._set_quiet(self.round_picker, round_name)
@@ -177,12 +195,15 @@ class BaseViewer(abc.ABC):
             self._set_quiet(self.round_picker, self.round_name)
 
     def step_round(self, step: int) -> None:
+        """Switch `step` rounds forward (back if negative); a step past either end is ignored."""
         self._go_to_round(self.current_round_position + step)
 
     def step_well(self, step: int) -> None:
+        """Switch `step` wells forward (back if negative); a step past either end is ignored."""
         self._go_to_well(self.current_well_position + step)
 
     def prompt(self, message: str) -> None:
+        """Show `message` in the canvas text overlay, wrapped at `PROMPT_WIDTH` characters."""
         self.viewer.canvas.overlays.text.text = textwrap.fill(message, width=PROMPT_WIDTH)
 
     def _start_round(self) -> str | None:
@@ -252,17 +273,21 @@ class BaseViewer(abc.ABC):
 
     @property
     def current_round_position(self) -> int:
+        """The 0-based position of the round shown among the rounds offered."""
         return self.round_names.index(self.round_name)
 
     @property
     def current_well_position(self) -> int:
+        """The 0-based position of the well shown in `well_list`."""
         return self.exp.well_list.index(self.well)
 
     @abc.abstractmethod
-    def save(self) -> None: ...
+    def save(self) -> None:
+        """Write the unsaved edits of the well shown. Implemented by each editor."""
 
     @abc.abstractmethod
-    def undo(self) -> None: ...
+    def undo(self) -> None:
+        """Undo the last edit in the round shown. Implemented by each editor."""
 
     @abc.abstractmethod
     def _build_layers(self) -> None: ...

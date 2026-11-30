@@ -1,4 +1,16 @@
-"""@TODO."""
+"""Segmentation editor: correction of the label (segmentation mask) files of each round of a well.
+
+`SegmentationViewer` offers every round in the well's round table and opens on the anchor round.
+Each channel of the round shown is an image layer (e.g., `R2 DNA`), read from the converted TIFF
+files, under the round's masks drawn as outlines (`R2 masks`). Showing a round without a label file
+raises `FileNotFoundError`. In the pan and pick tools, a click selects a cell and a Shift+click adds
+or removes a cell. A drag pans. Escape or a click on the background clears the selection. Selected
+cells form one 8-connected group when every cell links to the first through selected cells touching
+at an edge or a corner. An edit, an undo, or a redo marks the round as edited. An edited round whose
+masks differ from the round's label file has unsaved edits. Save writes each label file through
+`fouri.io.write_tiff`, first keeping the original Cellpose label file (`fouri.segment`). When the
+write fails, an original Cellpose label file copied by the same Save is removed.
+"""
 
 import shutil
 from collections.abc import Callable, Generator
@@ -44,6 +56,8 @@ CLICK_MODES = ("pan_zoom", "pick")
 
 
 class SegmentationViewer(BaseViewer):
+    """A napari editor for correcting the label (segmentation mask) files of a well's rounds."""
+
     title = "Segmentation review"
 
     channels: dict[str, Image]
@@ -106,7 +120,7 @@ class SegmentationViewer(BaseViewer):
             labels_path = io.label_path(self.exp, self.well, round_index)
             if not labels_path.exists():
                 raise FileNotFoundError(
-                    f"{self.well} has no segmentation masks for {round_name}. Run segment nuclei on it first."
+                    f"{self.well} has no segmentation masks for {round_name}. Run Segment nuclei on it first."
                 )
             labels = imread(labels_path)
             layer = self.viewer.add_labels(labels, name=f"{round_name} masks", colormap=LABEL_COLORS)
@@ -164,9 +178,10 @@ class SegmentationViewer(BaseViewer):
         return index, signal
 
     def save(self) -> None:
+        """Write the label file of each round with unsaved edits, re-raising a failed write."""
         unsaved = self._unsaved_rounds()
         if not unsaved:
-            self.prompt(f"Nothing to save on {self.well}.")
+            self.prompt(f"No unsaved edits on {self.well}.")
             return
         kept: list[str] = []
         anchor: list[str] = []
@@ -198,22 +213,23 @@ class SegmentationViewer(BaseViewer):
         if anchor and others:
             lines.append(
                 f"Saved {self.well}'s segmentation masks for {saved}. Run Measure cells on {self.well} with Overwrite "
-                f"to use {anchor[0]}'s; {', '.join(others)}'s only matter if you rerun Align rounds with Overwrite, "
-                "which replaces hand alignments."
+                f"on to use {anchor[0]}'s. {', '.join(others)}'s are used only when Align rounds runs again with "
+                "Overwrite on; that run also replaces hand alignments."
             )
         elif anchor:
             lines.append(
                 f"Saved {self.well}'s segmentation masks for {saved}. "
-                f"Run Measure cells on {self.well} with Overwrite to use them."
+                f"Run Measure cells on {self.well} with Overwrite on to use them."
             )
         else:
             lines.append(
-                f"Saved {self.well}'s segmentation masks for {saved}. They only matter if you rerun Align rounds "
-                "with Overwrite, which replaces hand alignments."
+                f"Saved {self.well}'s segmentation masks for {saved}. These masks are used only when Align rounds "
+                "runs again with Overwrite on; that run also replaces hand alignments."
             )
         self.prompt(" ".join(lines))
 
     def undo(self) -> None:
+        """Undo the last edit of the round shown and mark the round as edited."""
         layer = self.masks.get(self.round_name)
         if layer is not None:
             layer.undo()
@@ -221,6 +237,7 @@ class SegmentationViewer(BaseViewer):
             self._show_selection(layer)
 
     def redo(self) -> None:
+        """Redo the last undone edit of the round shown and mark the round as edited."""
         layer = self.masks.get(self.round_name)
         if layer is not None:
             layer.redo()
@@ -239,6 +256,7 @@ class SegmentationViewer(BaseViewer):
         return unsaved
 
     def delete_cells(self) -> None:
+        """Delete the selected cells from the round shown; with no cell selected, prompt for one."""
         layer = self.masks.get(self.round_name)
         if layer is None:
             return
@@ -252,6 +270,7 @@ class SegmentationViewer(BaseViewer):
         self.prompt(f"Deleted {_cell_list(deleted)}.")
 
     def new_cell(self) -> None:
+        """Switch to the paint tool with a new cell number, one more than the round's largest."""
         layer = self.masks.get(self.round_name)
         if layer is None:
             return
@@ -263,6 +282,7 @@ class SegmentationViewer(BaseViewer):
         self.prompt(f"Painting new cell {number:,}. Paint it, then choose another tool.")
 
     def select_cell(self, label: int, *, add: bool) -> None:
+        """Select cell `label` alone, or toggle the cell with `add`; 0 clears the selection."""
         layer = self.masks.get(self.round_name)
         if layer is None:
             return
@@ -285,6 +305,7 @@ class SegmentationViewer(BaseViewer):
             self.prompt("Choose a tool, or paint.")
 
     def merge_cells(self) -> None:
+        """Merge the selected cells into the first one if the cells form one 8-connected group."""
         layer = self.masks.get(self.round_name)
         if layer is None:
             return
@@ -292,7 +313,7 @@ class SegmentationViewer(BaseViewer):
             self.prompt("Select at least two cells to merge.")
             return
         if not _all_touch(layer.data, self.selection):
-            self.prompt("The selected cells don't all touch, so they can't merge into one cell.")
+            self.prompt("The selected cells do not all touch and cannot be merged into one cell.")
             return
         keep, *merged = self.selection
         self.selection = []
@@ -350,7 +371,7 @@ class SegmentationViewer(BaseViewer):
 
     def _extra_shortcuts(self) -> list[str]:
         return [
-            "Click: select a cell; Shift+click: add or take out one",
+            "Click: select a cell; Shift+click: add or remove a cell",
             f"{KEY_CLEAR} or a click on the background: clear the selection",
             "Drag: pan",
             f"{KEY_DELETE}: delete the selected cells",

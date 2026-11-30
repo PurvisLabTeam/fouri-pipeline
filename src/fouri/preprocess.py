@@ -108,7 +108,7 @@ def changed_wells(exp: Experiment, wells: Sequence[str] | None = None) -> list[C
     list[ChangedWell]
         One `ChangedWell` per changed well, sorted by plate row, then by column.
     """
-    wells = exp.pick_wells(wells)
+    wells = exp.choose_wells(wells)
     table = read_info_file(exp)
     listed: dict[int, tuple[str, dict[str, str]]] = {}
     for row_index, row in table.iterrows():
@@ -299,7 +299,7 @@ def preprocess(
     skipped = []
     added = []
     refused = []
-    for well in exp.pick_wells(wells):
+    for well in exp.choose_wells(wells):
         changed_info = changed.get(well)
         if changed_info is not None:
             if not reconvert_changed:
@@ -347,7 +347,7 @@ def preprocess(
     if not worklist:
         if refused:
             check_results(refused, unit="well")  # raises StepFailed naming them
-        say("Every well is already converted, nothing to convert. To overwrite them from scratch, use overwrite=True")
+        say("Every well is already converted. Run Convert images with Overwrite on to convert the wells again.")
         return
 
     say_skipped(done="converted", skipped=skipped)
@@ -455,9 +455,11 @@ def _round_rows(exp: Experiment, well: str, round_index: int, round_info: pd.Ser
     round_name = str(round_info["round_name"])
     subdirs = sorted(d for d in Path(exp.data_dir).iterdir() if f"Round_{round_name}_" in d.name and d.is_dir())
     if subdirs == []:
-        raise FileNotFoundError(f"No folder for round {round_name}")
+        raise FileNotFoundError(f"No directory for round {round_name}")
     if len(subdirs) > 1:
-        raise ValueError(f"Multiple round folders found matching {round_name}: {', '.join(s.name for s in subdirs)}")
+        raise ValueError(
+            f"Multiple round directories found matching {round_name}: {', '.join(s.name for s in subdirs)}"
+        )
     subdir = subdirs[0]
     fpaths = sorted(f for f in subdir.iterdir() if f"Well{well}_" in f.name and f.name.endswith(".nd2"))
     if fpaths == []:

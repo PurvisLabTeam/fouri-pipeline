@@ -1,3 +1,9 @@
+"""Corrected regions and deletion of kept models for the Models page.
+
+`corrected_regions` counts the corrected regions of the hand-edited rounds
+(`fouri.finetune.training_squares`). `delete_model` deletes a kept model (`fouri.finetune`).
+"""
+
 from __future__ import annotations
 
 import shutil
@@ -13,14 +19,17 @@ SEPARATORS = ("/", "\\")
 
 @dataclass(frozen=True)
 class Regions:
+    """Corrected regions counted over the experiment's wells for fine-tuning."""
+
     count: int
     rounds: dict[str, list[str]]
 
 
 def corrected_regions(exp: Experiment) -> Regions:
+    """Count corrected regions and the rounds with a region in each well that has a round table."""
     count = 0
     rounds: dict[str, list[str]] = {}
-    for well in exp.pick_wells(None):
+    for well in exp.choose_wells(None):
         try:
             table = read_round_table(exp, well)
         except FileNotFoundError:
@@ -35,6 +44,7 @@ def corrected_regions(exp: Experiment) -> Regions:
 
 
 def delete_model(name: str) -> None:
+    """Delete a kept model, raising `FileNotFoundError` if `name` is not a kept model."""
     directory = models_dir() / name
     if (
         name in ("", ".", "..")

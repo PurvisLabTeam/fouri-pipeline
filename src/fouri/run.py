@@ -1,16 +1,47 @@
-"""Run one pipeline step as its own program: how the app starts a step.
+"""Command-line execution of a single pipeline step, recorded in the experiment's run record.
 
-    python -m fouri.run measure --config Z:/exp/experiment.json --wells B02 C02
-        --settings '{"overwrite": true}' --progress C:/runs/measure.jsonl --run 20261109T173005
+`main` runs the step named on the command line of `python -m fouri.run`. `run_step` runs a step in
+the current process and appends the run to the run record. `command` builds the command line that
+runs a step as a separate program. `check_settings` checks a step's settings against the parameters
+of the step function. `build_cell_table` is the Build cell table step. `make_embeddings` is the
+Embedding step. `reconvert` lists or reconverts the wells whose rounds changed in `info_exp.csv`.
 
-``--settings`` is a JSON object of the step function's keyword arguments; ``--wells`` (per-well
-steps only) defaults to every well. With ``--progress`` every message and bar goes to that file as
-JSON lines (see ``fouri.report``), ending with a ``finished`` line; creating
-``report.stop_path(progress file)`` stops the step. Each step adds a "started" and an "ended" line
-to the experiment's run record (``io.run_record_path``) with the wells, settings, fouri version
-and outcome, tagged with ``--run`` so the app can group the steps of one run.
+Notes
+-----
+The command line names a step (a `fouri.status.Step` value) or `reconvert`. A step's settings are
+given as a JSON object (`--settings`) or as a YAML or JSON file (`--settings-file`). Each
+`key=value` argument replaces one setting:
 
-Exit codes: 0 done, 1 failed, 3 stopped (2 is argparse's for bad arguments).
+    python -m fouri.run measure --config experiment.json --wells B02 C02 \
+        --settings '{"overwrite": true}' --progress measure.jsonl --run 20261109T173005
+    python -m fouri.run measure --config experiment.json --settings-file measure.yaml ring_width=8
+    python -m fouri.run reconvert --config experiment.json --wells B02 --dry-run
+
+The exit code is 0 for done, 1 for failed, 2 for a refused argument, and 3 for stopped. `reconvert`
+also exits with 2 after listing the changed wells without `--dry-run` or `--force`.
+
+The run record (`fouri.io.run_record_path`) has one JSON object per line. `run_step` appends a
+`started` line before the step function is called and an `ended` line after the step ends:
+
+    {"run": "20261109T173005", "step": "measure", "settings": {"overwrite": true},
+     "wells": ["B02"], "event": "started", "time": "2026-11-09T17:30:05", "pc": "IMAGING-PC",
+     "user": "labuser", "fouri": {"version": "0.1.0", "commit": "164b457+changes"}}
+    {..., "event": "ended", "time": "2026-11-09T17:31:12", ..., "seconds": 67.2,
+     "outcome": "failed", "failed": ["B02"], "error": "1 well(s) failed: ..."}
+
+- `run`: the id of the run the step belongs to (e.g., `20261109T173005`). Null if not given.
+- `step`: the step's `Step` value.
+- `settings`: the settings given. For Embedding without a `runs` setting, the settings of the
+  saved embedding set-up, or of the default set-up when no set-up is saved, each replaced by the
+  setting given of the same key.
+- `wells`: the wells chosen for a step in `fouri.status.WELL_STEPS`. Null for any other step.
+- `time`: the local time at which the line is written, to the second, in ISO 8601 format.
+- `pc` and `user`: the PC's network name and the login name.
+- `fouri`: the package version and git commit (`fouri_version`).
+- `seconds`: the duration of the step in seconds.
+- `outcome`: `done`, `failed`, or `stopped`.
+- `failed`: the failed items listed by `fouri.report.StepFailed`. Empty otherwise.
+- `error`: the error message (`fouri.parallel.error_in_words`). Empty unless the step failed.
 """
 
 from __future__ import annotations
@@ -59,7 +90,36 @@ EXIT_CODES = {"done": 0, "failed": 1, "stopped": 3}
 
 
 def reconvert(config: str | Path, wells: Sequence[str] | None, *, dry_run: bool, force: bool) -> int:
-    """@TODO."""
+    """List or reconvert the wells whose rounds changed in `info_exp.csv`.
+
+    Finds the changed wells among `wells` with `fouri.preprocess.changed_wells`. With no changed
+    well, reports so and returns 0, regardless of `dry_run` and `force`. With `force`, runs Convert
+    images through `run_step` on the changed wells, with `reconvert_changed` true. The run is
+    recorded in the run record. `force` takes precedence over `dry_run`. Without `force`, reports
+    each changed well with the changed rounds and the outputs that exist, each output as
+    `<directory>/<name>`. No file is deleted.
+
+    The experiment is loaded without reporting the experiment's details. `fouri.config.load_config`
+    raises `FileNotFoundError` for a missing `experiment.json` file. `changed_wells` raises
+    `ValueError` for a well not in `well_list`.
+
+    Parameters
+    ----------
+    config : str | Path
+        The path to the `experiment.json` file or to the experiment directory holding it.
+    wells : Sequence[str] | None
+        The wells to check. None for every well in `well_list`.
+    dry_run : bool
+        If True, list the changed wells and return 0.
+    force : bool
+        If True, delete the outputs of the changed wells and convert the wells again.
+
+    Returns
+    -------
+    int
+        The exit code: 0 when no well is changed or with `dry_run`, the exit code of the outcome of
+        Convert images (`EXIT_CODES`) with `force`, and 2 otherwise.
+    """
     exp = load_config(Path(config), announce=False)
     changed = changed_wells(exp, wells)
     if changed == []:
@@ -83,11 +143,52 @@ def reconvert(config: str | Path, wells: Sequence[str] | None, *, dry_run: bool,
 
 
 def build_cell_table(exp: Experiment, filters: Sequence[str] = (), labels: Sequence[str] = ()) -> None:
-    """Combine the wells' cell data, add derived features, save fullest_df.csv and the AnnData."""
+    """Build the cell table from the measured wells and write the table and the AnnData.
+
+    Builds from the wells whose Measure cells state is `COMPLETE` (`fouri.status.measured_wells`).
+    When a well in `well_list` is not measured, reports the number of wells built from and names the
+    wells not measured. Joins the cell data file of each measured well with the well's metadata
+    (`fouri.features.build_fullest_df`). Adds the derived features
+    (`fouri.features.add_derived_features`). Removes the cells covered by an artifact mask
+    (`fouri.artifacts.remove_covered`). The number of cells removed is reported, 0 included.
+
+    Applies the saved filters named in `filters` to the cells left (`fouri.filters.named_filters`,
+    `fouri.filters.apply_filters`). The result is added as the boolean column `included`. With
+    filter names, reports the number of cells each filter leaves out and the number of cells kept.
+    Without filter names, every cell is included. Adds a column for each saved label named in
+    `labels` (`fouri.labels.named_labels`, `fouri.labels.apply_labels`), computed for every cell
+    left, included or not. Reports the number of cells in each class of each label, and the number
+    of cells in no class when above 0.
+
+    `fouri.adata.build_adata` builds the AnnData and writes the `fullest_df.csv` and
+    `standard_adata.h5ad` files. `named_filters`, `apply_filters`, `named_labels`, and
+    `apply_labels` raise `ValueError` for a name not saved, a rule that cannot be applied, or a
+    label named as a column of the table. Every refusal occurs before a file is written.
+
+    Parameters
+    ----------
+    exp : Experiment
+        The Experiment that holds the cell data files.
+    filters : Sequence[str], default=()
+        The names of the saved filters to apply (`fouri.filters.saved_filters`). Empty includes
+        every cell.
+    labels : Sequence[str], default=()
+        The names of the saved labels to add, each a label's `column` (`fouri.labels.saved_labels`).
+        Must not list a name multiple times.
+
+    Raises
+    ------
+    ValueError
+        If a label is listed multiple times in `labels`, a derived feature's name ends in
+        `_covered`, a derived feature is named as a measured column, a metadata column, `sample_ID`,
+        `well`, `label`, or `included` (`fouri.features.reserved_names`), or no well is measured.
+        The message names the labels or the derived features. The checks run before the cell table
+        is built.
+    """
     given_counts = Counter(labels)
     duplicated_labels = sorted(label for label, count in given_counts.items() if count > 1)
     if duplicated_labels:
-        raise ValueError(f"The following given label(s), appear multiple times: {', '.join(duplicated_labels)}.")
+        raise ValueError(f"The following label(s) appear more than once: {', '.join(duplicated_labels)}.")
 
     from fouri.adata import build_adata
     from fouri.artifacts import remove_covered
@@ -151,7 +252,7 @@ def build_cell_table(exp: Experiment, filters: Sequence[str] = (), labels: Seque
 def make_embeddings(
     exp: Experiment,
     runs: Sequence[Mapping[str, Any]],
-    picked: Sequence[str],
+    chosen: Sequence[str],
     *,
     samples: Sequence[int] | None = None,
     ranking_k: int = 100,
@@ -162,37 +263,95 @@ def make_embeddings(
     overwrite: bool = False,
     n_workers: int | None = None,
 ) -> list[str]:
-    """Subsample each sample (if not done, or with overwrite), then make the embeddings in ``runs``.
+    """Compute and save the embeddings of `runs` on the subsample of the cell table.
 
-    Each run is ``{"method": "PHATE", "dims": 3, "top_n": 10, "settings": {"knn": 80}}``.
-    Subsampling again replaces the subsample file and the embeddings in it.
+    Builds a `fouri.embedding.Run` from each entry of `runs`. A method that is not a
+    `fouri.embedding.Method` value raises `ValueError`.
+
+    With `overwrite`, or when the `standard_adata_sub.h5ad` file does not exist, draws a new
+    subsample of the included cells in memory (`fouri.embedding.draw_subsample`), which raises
+    `ValueError` for a cell table without an id or for a sample with no included cell. Otherwise
+    reads the existing subsample and reports that the existing subsample is used.
+    `fouri.adata.check_subsample` raises `ValueError` for a cell table without an id or for a
+    subsample with a missing cell table id or drawn from a different cell table.
+
+    `fouri.embedding.check_ranking` and `fouri.embedding.check_runs` then raise `ValueError` for a
+    `values` that is not `original` or `combat`, a feature of `chosen` not in the subsample,
+    `combat` values without the layer or without corrected cells in `samples`, `samples` without
+    any cell, a `ranking_k` out of range, or a `top_n` outside 1 to the number of distinct features
+    in `chosen`. A new subsample is written only after these checks pass
+    (`fouri.embedding.write_subsample`). The new subsample replaces the subsample file and every
+    embedding in the file.
+
+    `fouri.embedding.embed_grid` ranks the features of `chosen` and computes each embedding in a
+    spawned process. `embed_grid` saves the embeddings of the runs that finish to the subsample
+    file, then raises `StepFailed` naming the failed runs, or `Stopped` when the step is stopped
+    before every run is submitted.
+
+    Parameters
+    ----------
+    exp : Experiment
+        The Experiment that holds the cell table.
+    runs : Sequence[Mapping[str, Any]]
+        The embeddings to compute, as dicts with `method`, `dims`, and `top_n` keys and an optional
+        `settings` key (e.g., `{"method": "PHATE", "dims": 3, "top_n": 10, "settings": {"knn":
+        80}}`). `method` must be a `fouri.embedding.Method` value. `dims` must be 2 or 3. `settings`
+        is passed to PHATE or UMAP.
+    chosen : Sequence[str]
+        The chosen features, whose values define the neighbors of each cell in the ranking. Each run
+        embeds the `top_n` of these features with the lowest Laplacian scores.
+    samples : Sequence[int] | None, default=None
+        The sample IDs whose cells are ranked and embedded. None for every sample.
+    ranking_k : int, default=100
+        The number of neighbors of each cell in the ranking. Must be at least
+        `fouri.embedding.MIN_RANKING_K` and below the number of cells ranked.
+    seed : int, default=42
+        The random seed for each embedding.
+    values : str, default="original"
+        The values ranked and embedded: `original` for `.X`, or `combat` for the ComBat-corrected
+        values written by Batch effects (`fouri.io.COMBAT_LAYER`).
+    cells_per_sample : int, default=2000
+        The number of cells of each sample in a new subsample. Lowered to the smallest number of
+        included cells in a sample.
+    subsample_seed : int, default=42
+        The random seed for a new subsample.
+    overwrite : bool, default=False
+        If True, draw a new subsample when the subsample file exists.
+    n_workers : int | None, default=None
+        The number of worker processes, capped at the number of runs. None for
+        `fouri.parallel.worker_count`.
+
+    Returns
+    -------
+    list[str]
+        The keys in `.obsm` of the embeddings saved, in the order of `runs`.
     """
     import anndata as ad
 
-    from fouri.embedding import Method, Run, check_ranking, check_runs, cut_subsample, embed_grid, write_subsample
+    from fouri.embedding import Method, Run, check_ranking, check_runs, draw_subsample, embed_grid, write_subsample
 
     grid = [
         Run(Method(run["method"]), int(run["dims"]), int(run["top_n"]), dict(run.get("settings", {}))) for run in runs
     ]
     cut = overwrite or not adata_sub_path(exp).exists()
     if cut:
-        subsampled = cut_subsample(exp, cells_per_sample=cells_per_sample, seed=subsample_seed)
+        subsampled = draw_subsample(exp, cells_per_sample=cells_per_sample, seed=subsample_seed)
     else:
         table_uns = ad.read_h5ad(adata_path(exp)).uns
         subsampled = ad.read_h5ad(adata_sub_path(exp))
         check_subsample(table_uns, subsampled.uns)
         report.say("Using the existing subsample. To subsample again, use overwrite=True")
-    check_ranking(subsampled, picked, samples, ranking_k, values)
-    check_runs(grid, picked)
+    check_ranking(subsampled, chosen, samples, ranking_k, values)
+    check_runs(grid, chosen)
     if cut:
         write_subsample(exp, subsampled)
     return embed_grid(
-        exp, grid, picked, samples=samples, ranking_k=ranking_k, seed=seed, n_workers=n_workers, values=values
+        exp, grid, chosen, samples=samples, ranking_k=ranking_k, seed=seed, n_workers=n_workers, values=values
     )
 
 
 def step_function(step: Step) -> Callable[..., Any]:
-    """Return the function that does a step; its first argument is the Experiment."""
+    """Return the function that runs a step, called with the Experiment as the first argument."""
     if step is Step.CONVERT:
         from fouri.preprocess import preprocess
 
@@ -229,7 +388,31 @@ def step_function(step: Step) -> Callable[..., Any]:
 
 
 def check_settings(step: Step, settings: Mapping[str, Any]) -> None:
-    """Refuse settings the step doesn't take, and settings it needs that are missing."""
+    """Check a step's settings against the parameters of the step function.
+
+    The step's settings are the parameters of the step function (`step_function`) after the first.
+    A value's type must match the type of the parameter's default: a `bool` default accepts a
+    `bool`, an `int` default an `int` other than a `bool`, a `float` default an `int` or a `float`
+    other than a `bool`, a `str` default (a `StrEnum` member included) a `str`, and a `tuple`
+    default a `tuple` or a `list`. A parameter defaulting to None or to a value of another type, or
+    without a default, accepts any value.
+
+    Parameters
+    ----------
+    step : Step
+        The step.
+    settings : Mapping[str, Any]
+        The settings to check, keyed by parameter name (e.g., `{"overwrite": True}`).
+
+    Raises
+    ------
+    ValueError
+        If a setting is not a parameter of the step function, a parameter without a default is
+        missing from `settings`, or a value's type does not match the type of the parameter's
+        default. The checks run in that order. The message names the settings not accepted and
+        lists the step's settings, names the missing settings, or names the setting, the type
+        accepted, and the value given.
+    """
     parameters = list(inspect.signature(step_function(step)).parameters.values())[1:]
     names = [p.name for p in parameters]
     unknown = sorted(set(settings) - set(names))
@@ -285,7 +468,37 @@ def command(
     progress: str | Path | None = None,
     run: str | None = None,
 ) -> list[str]:
-    """Return the command line that runs a step as its own program, for subprocess."""
+    """Return the command line that runs a step as a separate program, for `subprocess`.
+
+    The command runs `python -m fouri.run` with the current Python interpreter (`sys.executable`).
+    `--wells` is added when `wells` is not None, `--progress` when `progress` is not None, and
+    `--run` when `run` is not None. With `settings_file`, `--settings-file` is added and `settings`
+    is left out. Without `settings_file`, a non-empty `settings` is added as `--settings` in JSON.
+    A `step` that is not a `Step` value raises `ValueError`.
+
+    Parameters
+    ----------
+    step : Step | str
+        The step, as a `Step` or a `Step` value (e.g., `measure`).
+    config : str | Path
+        The path to the `experiment.json` file or to the experiment directory holding it.
+    wells : Sequence[str] | None, default=None
+        The wells to process. None leaves out `--wells`.
+    settings : Mapping[str, Any] | None, default=None
+        The step's settings. Must be serializable as JSON.
+    settings_file : str | Path | None, default=None
+        The path to a YAML or JSON file of the step's settings.
+    progress : str | Path | None, default=None
+        The path to the progress file the step writes messages and bars to
+        (`fouri.report.report_to`).
+    run : str | None, default=None
+        The id of the run the step belongs to, written to the run record.
+
+    Returns
+    -------
+    list[str]
+        The command line as a list of arguments, starting with `sys.executable`.
+    """
     argv = [sys.executable, "-m", "fouri.run", Step(step).value, "--config", str(config)]
     if wells is not None:
         argv += ["--wells", *wells]
@@ -302,7 +515,20 @@ def command(
 
 
 def fouri_version() -> dict[str, str | None]:
-    """Return the package version, and the git commit (+changes if edited) when run from a clone."""
+    """Return the installed version of the package and the git commit of the package's source.
+
+    The version is the version of the installed `4i-pipeline` distribution. The commit is the short
+    hash of `HEAD` in the git repository holding the `fouri` package directory, with `+changes`
+    appended when a tracked file differs from `HEAD`. Untracked files are not counted. When git is
+    not installed, the directory is not in a git repository, or a git command takes more than 5
+    seconds, the commit is None.
+
+    Returns
+    -------
+    dict[str, str | None]
+        The version under `version` and the commit under `commit` (e.g., `{"version": "0.1.0",
+        "commit": "164b457+changes"}`).
+    """
     folder = Path(__file__).parent
     commit = None
     try:
@@ -335,7 +561,59 @@ def run_step(
     settings: Mapping[str, Any] | None = None,
     run: str | None = None,
 ) -> Literal["done", "failed", "stopped"]:
-    """Run one step in this process, report how it ended with ``report.finished``, and record it."""
+    """Run a single step in the current process and record the run in the run record.
+
+    Loads the experiment from `config` without reporting the experiment's details. For Embedding
+    without a `runs` setting, the settings are those of the saved embedding set-up, or of the
+    default set-up when no set-up is saved (`fouri.embedding_setup.embedding_settings`), each
+    replaced by the setting in `settings` of the same key. A `runs` setting, an empty list
+    included, is passed as given. Embedding without a `runs` setting fails when the saved set-up
+    does not have any run selected, or when no set-up is saved and the cell table does not exist.
+
+    For a step in `fouri.status.WELL_STEPS`, the `wells` setting passed to the step function is the
+    wells chosen by `Experiment.choose_wells` from `wells`, else from the `wells` setting, else
+    every well in `well_list`. Any other step fails when `wells` is not None. The settings are then
+    checked with `check_settings`.
+
+    Appends the `started` line to the run record, then calls the step function (`step_function`)
+    with the Experiment and the settings as keyword arguments. The lines of the run record are
+    described in the module's `Notes`. After the step ends, `fouri.report.finished` writes the
+    outcome, the failed items, and the error to the progress file. The `ended` line is appended
+    only when the `started` line was written.
+
+    `fouri.report.Stopped` gives the outcome `stopped`. Any other `Exception` gives `failed`. The
+    error message (`fouri.parallel.error_in_words`) and the failed items listed by
+    `fouri.report.StepFailed` are recorded. The traceback is printed to standard error. A failure
+    before the `started` line writes no line to the run record: a missing `experiment.json` file,
+    a refused embedding set-up, a missing cell table with no set-up saved, a well not in
+    `well_list`, or a refused setting. A `step` that is not a `Step` value raises `ValueError`
+    before the experiment is loaded.
+
+    Parameters
+    ----------
+    step : Step | str
+        The step, as a `Step` or a `Step` value (e.g., `measure`).
+    config : str | Path
+        The path to the `experiment.json` file or to the experiment directory holding it.
+    wells : Sequence[str] | None, default=None
+        The wells for a step in `WELL_STEPS`. None for the `wells` setting, or for every well in
+        `well_list` without a `wells` setting. Must be None for any other step.
+    settings : Mapping[str, Any] | None, default=None
+        The step's settings, passed to the step function as keyword arguments. None for no
+        settings.
+    run : str | None, default=None
+        The id of the run the step belongs to, written to the run record (e.g., `20261109T173005`).
+
+    Returns
+    -------
+    Literal["done", "failed", "stopped"]
+        The outcome of the step.
+
+    Notes
+    -----
+    `settings` itself is not modified. A `BaseException` that is not an `Exception` (e.g.,
+    `KeyboardInterrupt`) is not caught: neither the `finished` line nor the `ended` line is written.
+    """
     step = Step(step)
     settings = dict(settings or {})
     exp: Experiment | None = None
@@ -351,21 +629,18 @@ def run_step(
 
             embed_settings = embedding_settings(exp)
             if embed_settings is None:
-                raise ValueError(
-                    "No embedding setup is saved. Save one on the Embedding page's setup tab or supply "
-                    "'runs' and 'picked' in the run settings."
-                )
+                raise ValueError("No embedding setup is saved and there is no cell table. Run Build cell table first.")
             if embed_settings["runs"] == []:
                 raise ValueError(
                     "No embedding is selected in the saved setup. Select embedding parameters in the Embedding page's "
-                    "setup tab, or supply 'runs' and 'picked' in the run settings."
+                    "setup tab, or supply 'runs' and 'chosen' in the run settings."
                 )
 
             settings = embed_settings | settings
             entry["settings"] = settings
 
         if step in WELL_STEPS:
-            settings["wells"] = exp.pick_wells(wells if wells is not None else settings.get("wells"))
+            settings["wells"] = exp.choose_wells(wells if wells is not None else settings.get("wells"))
         elif wells is not None:
             raise ValueError(f"{STEP_NAMES[step]} always uses every well; it takes no wells.")
         entry["wells"] = settings.get("wells")
@@ -393,6 +668,45 @@ def run_step(
 
 
 def main(argv: Sequence[str] | None = None) -> int:
+    """Run the step named on the command line of `python -m fouri.run` and return the exit code.
+
+    With `reconvert` as the first argument, parses `--config`, `--wells`, and at most one of
+    `--dry-run` and `--force`, then returns the exit code of `reconvert`.
+
+    Otherwise parses a step name (a `fouri.status.Step` value), `--config`, `--wells`, `--settings`
+    (a JSON object), `--settings-file` (a YAML or JSON file), `--progress`, `--run`, and `key=value`
+    overrides in any position. A `--wells` value holding `=` is an override. The settings are those
+    of `--settings` or `--settings-file`. Each override replaces one setting with the value read as
+    YAML (e.g., `ring_width=8`, `overwrite=true`, `wells=[B02, B09]`). With `--progress`, messages
+    and bars are written to the progress file (`fouri.report.report_to`). The step runs through
+    `run_step`.
+
+    argparse exits with code 2 for an unknown step, an unknown option, a missing `--config`, or
+    both `--dry-run` and `--force`.
+
+    Parameters
+    ----------
+    argv : Sequence[str] | None, default=None
+        The arguments after `python -m fouri.run`. None for `sys.argv[1:]`.
+
+    Returns
+    -------
+    int
+        The exit code of `reconvert`, or the exit code of the step's outcome (`EXIT_CODES`).
+
+    Raises
+    ------
+    SystemExit
+        With code 2, after the usage and the message are printed, if an override does not contain
+        `=` or starts with `=`, both `--settings` and `--settings-file` are given, `--settings` is
+        not a JSON object, the settings file does not exist, cannot be read as YAML or JSON, or
+        does not hold settings by name, or an override's value is not valid YAML.
+
+    Notes
+    -----
+    A `--wells` given only `key=value` values passes an empty well list to `run_step`. The step
+    then processes no well.
+    """
     if argv is None:
         argv = sys.argv[1:]
 

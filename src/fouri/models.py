@@ -1,4 +1,18 @@
-"""@TODO."""
+"""Kept fine-tuned Cellpose models: listing, lookup by name, and display names.
+
+`kept_models` lists the kept models. `model_path` returns the model file of a kept model by name.
+`shown_name` returns the display name of a kept model. `models_dir` returns the directory of the
+kept models.
+
+Notes
+-----
+`fouri.finetune` writes the kept models. The layout of a kept model's directory and of the
+`model.json` file is in the module `Notes` of `fouri.finetune`. A kept model is readable when the
+`model.json` file is valid JSON with every key of that layout. Each value must have the type
+`fouri.finetune` writes: `created` a string read by `datetime.fromisoformat`, `experiment_key` and
+`config` strings, `squares` and `n_epochs` integers, and `wells` a dict of lists of integers keyed
+by strings. A boolean does not count as an integer.
+"""
 
 import datetime as dt
 import json
@@ -10,6 +24,22 @@ from fouri.io import app_data_dir
 
 @dataclass(frozen=True)
 class KeptModel:
+    """A kept fine-tuned Cellpose model, as read from the model's `model.json` file.
+
+    Attributes
+    ----------
+    name : str
+        The name of the model's directory, as given in Segment nuclei's `model` setting.
+    created : dt.datetime
+        The creation time, `created` in `model.json`.
+    experiment_key : str
+        The key of the experiment trained on, `experiment_key` in `model.json`.
+    wells : dict[str, list[int]]
+        The 0-based round indices of the rounds trained on, keyed by well, `wells` in `model.json`.
+    path : Path
+        The path to the Cellpose model file, `<models_dir>/<name>/models/model`.
+    """
+
     name: str
     created: dt.datetime
     experiment_key: str
@@ -18,12 +48,22 @@ class KeptModel:
 
 
 def models_dir() -> Path:
-    """@TODO."""
+    """Return the kept models' directory, `models/cellpose` in `fouri.io.app_data_dir`."""
     return app_data_dir() / "models" / "cellpose"
 
 
 def kept_models() -> tuple[list[KeptModel], list[str]]:
-    """@TODO."""
+    """List the readable kept models and the directory names of the unreadable kept models.
+
+    Returns
+    -------
+    models : list[KeptModel]
+        The readable kept models, sorted by `created`, then by name, in descending order. Empty when
+        `models_dir` does not exist.
+    skipped : list[str]
+        The directory names of the unreadable kept models, sorted by name. Empty when `models_dir`
+        does not exist.
+    """
     if not models_dir().exists():
         return [], []
     subdirs = [d for d in models_dir().iterdir() if not d.name.endswith(".partial") and (d / "model.json").exists()]
@@ -44,7 +84,29 @@ def kept_models() -> tuple[list[KeptModel], list[str]]:
 
 
 def model_path(name: str) -> Path:
-    """@TODO."""
+    """Return the path to the model file of a readable kept model.
+
+    Parameters
+    ----------
+    name : str
+        The name of the kept model's directory in `models_dir` (e.g., `20261117T204206`).
+
+    Returns
+    -------
+    Path
+        `<models_dir>/<name>/models/model`
+
+    Raises
+    ------
+    FileNotFoundError
+        If `name` ends in `.partial` or the directory does not have a `model.json` file (the message
+        says the model is not on this PC), or if the kept model is not readable (the message says
+        the `model.json` file is corrupted).
+
+    Notes
+    -----
+    The model file is not checked for existence.
+    """
     directory = models_dir() / name
     if directory.name.endswith(".partial") or not (directory / "model.json").exists():
         raise FileNotFoundError(f"Model {name} is not on this PC.")
@@ -58,7 +120,7 @@ def model_path(name: str) -> Path:
 
 
 def shown_name(model: KeptModel) -> str:
-    """@TODO."""
+    """Return a kept model's display name (e.g., `Fine-tuned 2026-11-17 20:42 [test: B02, C02]`)."""
     return f"Fine-tuned {model.created:%Y-%m-%d %H:%M} [{model.experiment_key}: {', '.join(model.wells)}]"
 
 

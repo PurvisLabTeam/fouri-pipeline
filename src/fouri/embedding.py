@@ -1,4 +1,57 @@
-"""@TODO."""
+"""Subsampling, feature ranking, and PHATE and UMAP embedding for the Embedding step.
+
+`subsample` draws a subsample of the included cells of the cell table and writes the
+`standard_adata_sub.h5ad` file, through `draw_subsample` and `write_subsample`. `rank_features`
+ranks the features of a subsample. `embed` computes a single PHATE or UMAP embedding. `make_runs`
+builds the runs of a grid of settings. `embed_grid` ranks the features once, computes the embedding
+of each run in spawned processes, and saves the embeddings. `check_ranking` and `check_runs` check
+the settings of a ranking and of a list of runs. `run_key` returns the embedding key of a run.
+
+Notes
+-----
+The chosen features (`chosen`) are the features whose values define the neighbors of each cell in
+the ranking (`rank_features`). Each embedding uses the `top_n` best-ranked chosen features: those
+with the lowest Laplacian scores. A cell has corrected values when the cell's row of the layer
+`COMBAT_LAYER` (the ComBat-corrected z-scores written by Batch effects, `fouri.batch`) does not
+contain NaN.
+
+The `standard_adata_sub.h5ad` file (`fouri.io.adata_sub_path`) has one observation per subsampled
+cell, grouped by sample (`sample_ID`). Each cell has the observation name, the `.obs` row, the `.X`
+row, and the layer rows of the `standard_adata.h5ad` file (`fouri.adata`). `.var` and `.uns` are
+those of the `standard_adata.h5ad` file, with these entries added:
+
+- `.uns["subsample"]`: a dict with the keys `cell_table` (the cell table id of the
+  `standard_adata.h5ad` file), `cells_per_sample` (the number of cells drawn from each sample), and
+  `seed` (the random seed of the subsample). Added by `draw_subsample`.
+- `.obsm[<key>]`: the coordinates of an embedding, shaped (cells, dims), keyed by embedding key.
+  NaN for a cell not embedded. Added by `embed_grid`.
+- `.uns["embeddings"][<key>]`: the record of an embedding, keyed by embedding key. Added by
+  `embed_grid`.
+
+An embedding record is a dict with the keys:
+
+- `method`: the embedding method, a `Method` value.
+- `dims`: the number of dimensions.
+- `top_n`: the number of chosen features embedded.
+- `settings`: the keyword arguments passed to `phate.PHATE` or `umap.UMAP`.
+- `chosen`: the chosen features, in the order given.
+- `samples`: the sample IDs with at least one embedded cell, sorted.
+- `ranking_k`: the number of neighbors of each cell in the ranking.
+- `seed`: the random seed of the embedding.
+- `values`: `original` for the z-scores in `.X`, or `combat` for the ComBat-corrected z-scores. A
+  record without `values` is read as `original`.
+- `features`: the features embedded, best-ranked first.
+- `scores`: the Laplacian score of each feature of `features`, as a float array.
+
+An embedding key is `X_<method>_<dims>d_top<top_n>`, `<method>` in lowercase, followed by
+`_<name><value>` for each setting, sorted by setting name (e.g.,
+`X_phate_3d_top10_decay40_gamma1_knn80_n_pca100_tauto`). `run_key` builds the key. `embed_grid`
+appends `_2`, `_3`, and so on to a key in use by an embedding with other inputs.
+
+A new subsample replaces the file, every embedding included. Batch effects writes the layer
+`COMBAT_LAYER` into a file drawn from the current cell table. Build cell table removes the layer
+(`fouri.adata.build_adata`). Writes use `fouri.io.written_whole` for atomic writes.
+"""
 
 import functools
 import itertools
@@ -25,24 +78,91 @@ MIN_RANKING_K = 4
 
 
 class Method(StrEnum):
+    """Dimensionality reduction methods for an embedding.
+
+    Each member's value is the method's name in an embedding record and in the saved embedding
+    set-up (`fouri.embedding_setup`).
+
+    Attributes
+    ----------
+    PHATE : , default="PHATE"
+        PHATE, computed with `phate.PHATE`.
+    UMAP : , default="UMAP"
+        UMAP, computed with `umap.UMAP`.
+    """
+
     PHATE = "PHATE"
     UMAP = "UMAP"
 
 
 def subsample(exp: Experiment, cells_per_sample: int = 2000, seed: int = 42) -> ad.AnnData:
-    subsampled = cut_subsample(exp, cells_per_sample=cells_per_sample, seed=seed)
+    """Draw a subsample of the included cells of the cell table and write the subsample file.
+
+    Draws the subsample with `draw_subsample`, which raises `ValueError` for a cell table without a
+    cell table id or a sample without any included cell. Writes the subsample to the
+    `standard_adata_sub.h5ad` file with `write_subsample`. The layout of the file is in the module's
+    `Notes`.
+
+    Parameters
+    ----------
+    exp : Experiment
+        The Experiment that holds the cell table.
+    cells_per_sample : int, default=2000
+        The number of cells drawn from each sample. Lowered to the smallest number of included cells
+        in a sample.
+    seed : int, default=42
+        The random seed of the kernel herding.
+
+    Returns
+    -------
+    ad.AnnData
+        The subsample written to the `standard_adata_sub.h5ad` file.
+    """
+    subsampled = draw_subsample(exp, cells_per_sample=cells_per_sample, seed=seed)
     write_subsample(exp, subsampled)
     return subsampled
 
 
 def write_subsample(exp: Experiment, subsampled: ad.AnnData) -> None:
+    """Write a subsample to the `standard_adata_sub.h5ad` file and report sample and cell counts."""
     with written_whole(adata_sub_path(exp)) as partial:
         subsampled.write_h5ad(partial)
     samples = subsampled.obs["sample_ID"].nunique()
     say(f"Wrote subsampled dataframe with {samples} samples and {subsampled.n_obs:,} cells.")
 
 
-def cut_subsample(exp: Experiment, cells_per_sample: int = 2000, seed: int = 42) -> ad.AnnData:
+def draw_subsample(exp: Experiment, cells_per_sample: int = 2000, seed: int = 42) -> ad.AnnData:
+    """Draw a subsample of the included cells of the cell table, without writing a file.
+
+    Reads the `standard_adata.h5ad` file. The included cells are the cells with `included` True in
+    `.obs`, or every cell when `.obs` does not have an `included` column. From each sample
+    (`sample_ID`), draws `cells_per_sample` included cells by kernel herding (`sketchKH.sketch`) on
+    the z-scores in `.X`. When a sample has fewer included cells than `cells_per_sample`, the number
+    of included cells of the smallest sample is drawn from every sample, with a message naming that
+    sample.
+
+    Parameters
+    ----------
+    exp : Experiment
+        The Experiment that holds the cell table.
+    cells_per_sample : int, default=2000
+        The number of cells drawn from each sample.
+    seed : int, default=42
+        The random seed of the kernel herding.
+
+    Returns
+    -------
+    ad.AnnData
+        The subsample, with the entries of the `standard_adata.h5ad` file for the cells drawn and
+        `.uns["subsample"]`, in the layout given in the module's `Notes`.
+
+    Raises
+    ------
+    ValueError
+        If the `standard_adata.h5ad` file does not have a cell table id (the message says to build
+        the cell table again), or a sample of the cell table does not have any included cell (the
+        message names the samples). The checks run before any cell is drawn.
+    """
     rpath = adata_path(exp)
     adata = ad.read_h5ad(rpath)
     adata_id = adata.uns.get("cell_table", {}).get("id")
@@ -55,7 +175,7 @@ def cut_subsample(exp: Experiment, cells_per_sample: int = 2000, seed: int = 42)
     if adata_samples != selected_samples:
         missing_samples = sorted(str(s) for s in (adata_samples - selected_samples))
         raise ValueError(
-            "The folowing samples have no cells left after filters so they cannot be subsampled. "
+            "The following samples have no cells left after filters so they cannot be subsampled. "
             "Either change the filters on the Filters page, or leave the sample(s) out of the experiment: "
             f"{', '.join(missing_samples)}"
         )
@@ -79,6 +199,37 @@ def cut_subsample(exp: Experiment, cells_per_sample: int = 2000, seed: int = 42)
 def check_ranking(
     adata: ad.AnnData, features: Sequence[str], samples: Sequence[int] | None, k: int, values: str
 ) -> None:
+    """Require the features, samples, `k`, and `values` of a ranking to be valid for a subsample.
+
+    `ValueError` is raised for a `values` that is not `original` or `combat`, `combat` with a
+    subsample without the layer `COMBAT_LAYER`, a feature of `features` not in `adata.var_names`
+    (the message names the features), or `samples` without any cell (the message names the
+    samples). With `combat`, `ValueError` is also raised when no cell of `samples` has corrected
+    values. The message names the samples with corrected values, or says that no cell of the
+    subsample has corrected values.
+
+    Parameters
+    ----------
+    adata : ad.AnnData
+        The subsample, as read from the `standard_adata_sub.h5ad` file.
+    features : Sequence[str]
+        The chosen features, whose values define the neighbors of each cell.
+    samples : Sequence[int] | None
+        The sample IDs of the cells ranked. None for every cell.
+    k : int
+        The number of neighbors of each cell. Must be at least `MIN_RANKING_K` and below the number
+        of cells ranked.
+    values : str
+        The values ranked: `original` for the z-scores in `.X`, or `combat` for the ComBat-corrected
+        z-scores in the layer `COMBAT_LAYER`.
+
+    Raises
+    ------
+    ValueError
+        If `k` is below `MIN_RANKING_K` or not below the number of cells ranked: the cells of
+        `samples`, only those with corrected values for `combat`. The message gives the number of
+        cells ranked.
+    """
     matrix = _values(adata, values)
     _check_features(adata, features)
     if values == "combat":
@@ -87,12 +238,28 @@ def check_ranking(
     cells = int(_has_values(chosen).sum()) if values == "combat" else len(chosen)
     if not MIN_RANKING_K <= k < cells:
         raise ValueError(
-            f"ranking_k must be {MIN_RANKING_K} or more and below the number of cells ranked ({cells}); got {k}."
+            f"ranking_k must be at least {MIN_RANKING_K} and below the number of cells ranked ({cells}). "
+            f"The value given is {k}."
         )
 
 
-def check_runs(runs: Sequence["Run"], picked: Sequence[str]) -> None:
-    features = len(set(picked))
+def check_runs(runs: Sequence["Run"], chosen: Sequence[str]) -> None:
+    """Require the `top_n` of each run to be from 1 to the number of distinct chosen features.
+
+    Parameters
+    ----------
+    runs : Sequence["Run"]
+        The runs to check.
+    chosen : Sequence[str]
+        The chosen features. A feature listed multiple times is counted once.
+
+    Raises
+    ------
+    ValueError
+        If the `top_n` of a run is below 1 or above the number of distinct features in `chosen`. The
+        message lists the embedding keys of those runs.
+    """
+    features = len(set(chosen))
     out_of_range = [run for run in runs if not 1 <= run.top_n <= features]
     if out_of_range:
         raise ValueError(
@@ -109,7 +276,35 @@ def rank_features(
     k: int = 100,
     values: str = "original",
 ) -> pd.Series:
-    """@TODO."""
+    """Rank every feature of a subsample by the Laplacian score on the neighbor graph of `features`.
+
+    Checks the settings with `check_ranking`, which raises `ValueError` for invalid settings. Builds
+    a k-nearest-neighbor graph of the cells of `samples` on the values of `features`. Scores every
+    feature of `adata.var_names` on that graph by the Laplacian score (He, Cai, and Niyogi, 2005),
+    with delve's `feature_select`. A lower score means a feature's values vary more smoothly
+    between neighboring cells. With `combat`, the cells without corrected values are left out.
+
+    Parameters
+    ----------
+    adata : ad.AnnData
+        The subsample, as read from the `standard_adata_sub.h5ad` file.
+    features : Sequence[str]
+        The chosen features, whose values define the neighbors of each cell in the ranking.
+    samples : Sequence[int] | None, default=None
+        The sample IDs of the cells ranked. None for every cell.
+    k : int, default=100
+        The number of neighbors of each cell. Must be at least `MIN_RANKING_K` and below the number
+        of cells ranked.
+    values : str, default="original"
+        The values ranked: `original` for the z-scores in `.X`, or `combat` for the ComBat-corrected
+        z-scores in the layer `COMBAT_LAYER`.
+
+    Returns
+    -------
+    pd.Series
+        The Laplacian score of each feature, named `score`, indexed by feature name, sorted from the
+        lowest score.
+    """
     check_ranking(adata, features, samples, k, values)
     matrix = _values(adata, values)[_sample_mask(adata, samples)]
     if values == "combat":
@@ -131,8 +326,54 @@ def embed(
     seed: int = 42,
     values: str = "original",
 ) -> npt.NDArray[np.float64]:
+    """Compute a single PHATE or UMAP embedding of the cells of a subsample file.
+
+    Reads the subsample file at `path`. `ValueError` is raised for a feature of `features` not in
+    the file, `samples` without any cell, a `values` that is not `original` or `combat`, and, with
+    `combat`, a file without the layer `COMBAT_LAYER` or no cell of `samples` with corrected values.
+    With `combat`, the cells without corrected values are left out.
+
+    Fits `phate.PHATE` or `umap.UMAP` to the values of `features` for the cells of `samples`, with
+    `n_components` set to `dims`, `random_state` set to `seed`, `n_jobs` set to 1, and `settings`.
+    PHATE runs with `verbose` set to 0. The fit runs with every BLAS and OpenMP thread pool limited
+    to one thread (`threadpoolctl.threadpool_limits`).
+
+    Parameters
+    ----------
+    path : str | Path
+        The path to the subsample file (e.g., the `standard_adata_sub.h5ad` file).
+    method : Method
+        The embedding method.
+    features : Sequence[str]
+        The features embedded.
+    samples : Sequence[int] | None, default=None
+        The sample IDs of the cells embedded. None for every cell.
+    dims : int, default=3
+        The number of dimensions of the embedding. Must be 2 or 3.
+    settings : Mapping[str, typing.Any] | None, default=None
+        The keyword arguments passed to `phate.PHATE` or `umap.UMAP` (e.g., `{"knn": 80}`). None for
+        no setting. Must not contain `n_components`, `random_state`, or `n_jobs`, nor `verbose` for
+        PHATE.
+    seed : int, default=42
+        The random seed of the embedding.
+    values : str, default="original"
+        The values embedded: `original` for the z-scores in `.X`, or `combat` for the
+        ComBat-corrected z-scores in the layer `COMBAT_LAYER`.
+
+    Returns
+    -------
+    npt.NDArray[np.float64]
+        The coordinates of each cell of the file, in file order, shaped (cells, `dims`). NaN for a
+        cell not embedded.
+
+    Raises
+    ------
+    ValueError
+        If `dims` is not 2 or 3, checked before the file is read, or `method` is neither `PHATE`
+        nor `UMAP`.
+    """
     if dims not in (2, 3):
-        raise ValueError(f"Invalid number of dimensions: {dims}. Pick either 2 or 3.")
+        raise ValueError(f"Invalid number of dimensions: {dims}. Choose either 2 or 3.")
 
     path = Path(path)
     adata = ad.read_h5ad(path)
@@ -164,7 +405,7 @@ def embed(
 
             model = umap.UMAP(n_components=dims, random_state=seed, n_jobs=1, **settings)
         case _:
-            raise ValueError(f"Unkown embedding method: {method}")
+            raise ValueError(f"Unknown embedding method: {method}")
 
     from threadpoolctl import threadpool_limits
 
@@ -231,6 +472,20 @@ def _has_values(matrix: npt.NDArray[np.float64]) -> npt.NDArray[np.bool]:
 
 @dataclass(frozen=True)
 class Run:
+    """Settings for a single PHATE or UMAP embedding.
+
+    Attributes
+    ----------
+    method : Method
+        The embedding method.
+    dims : int
+        The number of dimensions. Must be 2 or 3.
+    top_n : int
+        The number of best-ranked chosen features embedded.
+    settings : Mapping[str, typing.Any]
+        The keyword arguments passed to `phate.PHATE` or `umap.UMAP` (e.g., `{"knn": 80}`).
+    """
+
     method: Method
     dims: int
     top_n: int
@@ -243,7 +498,27 @@ def make_runs(
     top_n: Sequence[int],
     settings: Mapping[str, Sequence[typing.Any]],
 ) -> list[Run]:
-    """@TODO."""
+    """Build a run for every combination of dimensions, `top_n`, and setting values.
+
+    Parameters
+    ----------
+    method : Method
+        The embedding method of every run.
+    dims : Sequence[int]
+        The numbers of dimensions.
+    top_n : Sequence[int]
+        The numbers of best-ranked chosen features embedded.
+    settings : Mapping[str, Sequence[typing.Any]]
+        The values of each setting, keyed by the keyword argument of `phate.PHATE` or `umap.UMAP`
+        (e.g., `{"knn": [5, 80], "t": ["auto"]}`).
+
+    Returns
+    -------
+    list[Run]
+        One run per combination, ordered by `dims`, then by `top_n`, then by the setting values, the
+        values of the last setting varying fastest. Empty if `dims`, `top_n`, or the values of a
+        setting are empty.
+    """
     names = list(settings)
     combinations = [dict(zip(names, values, strict=True)) for values in itertools.product(*settings.values())]
     return [
@@ -255,7 +530,7 @@ def make_runs(
 def embed_grid(
     exp: Experiment,
     runs: Sequence[Run],
-    picked: Sequence[str],
+    chosen: Sequence[str],
     *,
     samples: Sequence[int] | None = None,
     ranking_k: int = 100,
@@ -263,17 +538,65 @@ def embed_grid(
     n_workers: int | None = None,
     values: str = "original",
 ) -> list[str]:
-    """@TODO."""
+    """Rank the features once, compute the embedding of each run, and save the embeddings.
+
+    Reads the `standard_adata_sub.h5ad` file. Ranks the features with `rank_features`, which
+    raises `ValueError` for invalid ranking settings (`check_ranking`). With `combat`, reports the
+    number of cells of `samples` without corrected values, when above 0. Orders the features of
+    `chosen` by the ranking. `check_runs` then raises `ValueError` for a `top_n` out of range. Each
+    run embeds the `top_n` best-ranked features of `chosen` with `embed`, in a spawned process
+    (`parallel_map`).
+
+    Each finished embedding is saved in `.obsm` under the run's embedding key, with the embedding's
+    record in `.uns["embeddings"]`, in the layout given in the module's `Notes`. The inputs of an
+    embedding are `chosen` in order, the samples with at least one embedded cell, `ranking_k`,
+    `seed`, and `values`. An embedding saved under the key with the same inputs is replaced. A key
+    in use in `.obsm` by an embedding with other inputs, or without a record, is given the suffix
+    `_2`, `_3`, and so on: the first suffix that is free or held by an embedding with the same
+    inputs.
+
+    When at least one run finishes, the file is written and the keys saved are reported. The file
+    is unchanged when no run finishes. `check_results` then raises `StepFailed` naming the failed
+    runs by embedding key, or `Stopped` when the step is stopped before every run is submitted.
+
+    Parameters
+    ----------
+    exp : Experiment
+        The Experiment that holds the subsample file.
+    runs : Sequence[Run]
+        The runs to compute (e.g., from `make_runs`).
+    chosen : Sequence[str]
+        The chosen features: the features that define the neighbors of each cell in the ranking,
+        and from which each run embeds the `top_n` best-ranked.
+    samples : Sequence[int] | None, default=None
+        The sample IDs of the cells ranked and embedded. None for every cell.
+    ranking_k : int, default=100
+        The number of neighbors of each cell in the ranking. Must be at least `MIN_RANKING_K` and
+        below the number of cells ranked.
+    seed : int, default=42
+        The random seed of each embedding.
+    n_workers : int | None, default=None
+        The number of worker processes, capped at the number of runs. None for
+        `fouri.parallel.worker_count`, with `EMBED_MEM_PER_WORKER` bytes of memory per worker.
+    values : str, default="original"
+        The values ranked and embedded: `original` for the z-scores in `.X`, or `combat` for the
+        ComBat-corrected z-scores in the layer `COMBAT_LAYER`.
+
+    Returns
+    -------
+    list[str]
+        The embedding keys of the embeddings saved, in the order of `runs`.
+    """
     path = adata_sub_path(exp)
     adata = ad.read_h5ad(path)
-    ranking = rank_features(adata, picked, samples=samples, k=ranking_k, values=values)
+    ranking = rank_features(adata, chosen, samples=samples, k=ranking_k, values=values)
     if values == "combat":
         left_out = int((~_has_values(_values(adata, values)[_sample_mask(adata, samples)])).sum())
         if left_out:
             say(f"Left out, with no corrected values: {left_out:,} cells.")
-    picked_set = set(picked)
-    order = [feature for feature in ranking.index if feature in picked_set]
-    check_runs(runs, picked)
+    chosen_set = set(chosen)
+    order = [feature for feature in ranking.index if feature in chosen_set]
+    check_runs(runs, chosen)
 
     coordinates = parallel_map(
         function=functools.partial(_embed_job, path=path, samples=samples, seed=seed, values=values),
@@ -298,7 +621,7 @@ def embed_grid(
             "dims": run.dims,
             "top_n": run.top_n,
             "settings": dict(run.settings),
-            "picked": list(picked),
+            "chosen": list(chosen),
             "samples": sorted({int(sample) for sample in sample_ids[embedded]}),
             "ranking_k": ranking_k,
             "seed": seed,
@@ -323,7 +646,9 @@ def embed_grid(
 
 
 def run_key(run: Run) -> str:
-    # e.g. X_phate_3d_top10_gamma1_knn80_tauto; settings sorted by name, so a run keeps its key
+    """Return the embedding key of a run, in the format given in the module's `Notes`."""
+    # e.g. X_phate_3d_top10_decay40_gamma1_knn80_n_pca100_tauto; settings sorted by name, so a run
+    # keeps its key
     parts = [f"X_{run.method.lower()}", f"{run.dims}d", f"top{run.top_n}"]
     parts += [f"{name}{value}" for name, value in sorted(run.settings.items())]
     return "_".join(parts)
@@ -349,7 +674,7 @@ def _free_key(adata: ad.AnnData, key: str, record: Mapping[str, typing.Any]) -> 
 
 def _same_inputs(stored: Mapping[str, typing.Any], record: Mapping[str, typing.Any]) -> bool:
     return (
-        [str(name) for name in stored["picked"]] == list(record["picked"])
+        [str(name) for name in stored["chosen"]] == list(record["chosen"])
         and [int(sample) for sample in stored["samples"]] == list(record["samples"])
         and int(stored["ranking_k"]) == record["ranking_k"]
         and int(stored["seed"]) == record["seed"]

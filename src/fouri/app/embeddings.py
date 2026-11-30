@@ -1,3 +1,13 @@
+"""Setting checks, run time estimates, sample names, and embedding records for the Embedding page.
+
+`read_values` and `read_number` read the values typed in a setting box, checked by the setting's
+`Rule` in `RULES`. `run_seconds`, `total_seconds`, `runs_at_once`, and `time_text` estimate the run
+time of a set-up. `save_setup` saves the embedding set-up (`fouri.embedding_setup`). `sample_number`
+reads a sample ID. `sample_names` names each sample. `subsample_is_current`, `embedding_keys`,
+`embedding_names`, and `record_rows` describe the subsample and the embeddings of the subsample
+(`fouri.embedding`).
+"""
+
 from __future__ import annotations
 
 import contextlib
@@ -28,33 +38,6 @@ SUBSAMPLE = "subsample"
 ORIGINAL, COMBAT = "original", "combat"
 VALUES_NAMES = {ORIGINAL: "Original", COMBAT: "ComBat-corrected"}
 
-OLD_08 = [
-    "R0_DNA_total_nuc_protein",
-    "pRB_RB_ratio",
-    "R1_CyclinA2_nuc_mean",
-    "R0_CDK2_nuc_mean",
-    "R3_CyclinE1_nuc_mean",
-    "R2_CyclinD1_nuc_mean",
-    "R1_CDK4_nuc_mean",
-    "R3_p21_nuc_mean",
-    "R1_E2F1_nuc_mean",
-    "R2_CyclinB1_nuc_mean",
-    "R4_CDT1_nuc_mean",
-    "R5_cMyc_nuc_mean",
-]
-DEFAULT_SETUP: dict[str, Any] = {
-    "picked": list(OLD_08),
-    "samples": [],
-    "ranking_k": 100,
-    "top_n": [10],
-    "methods": {
-        "PHATE": {"dims": [3], "settings": {"knn": [80], "t": ["auto"], "gamma": [1], "decay": [40], "n_pca": [100]}},
-        "UMAP": {"dims": [], "settings": {"n_neighbors": [15], "min_dist": [0.1], "metric": ["euclidean"]}},
-    },
-    "skipped": [],
-    "seed": 42,
-    "values": "original",
-}
 SECONDS_PER_RUN = {(Method.PHATE, 2): 9.0, (Method.PHATE, 3): 9.0, (Method.UMAP, 2): 15.0, (Method.UMAP, 3): 20.0}
 CELLS_TIMED = 8000
 METRICS = ("euclidean", "manhattan", "cosine", "correlation")
@@ -66,6 +49,8 @@ def _number(value: object) -> bool:
 
 @dataclass(frozen=True)
 class Rule:
+    """Values accepted for an embedding setting, with the descriptions used in refusal messages."""
+
     one: str
     many: str
     accepts: Callable[[Any], bool]
@@ -115,6 +100,7 @@ def _value(text: str) -> int | float | str:
 
 
 def read_values(text: str, name: str) -> tuple[list[Any], str | None]:
+    """Read the comma-separated values of a setting box, deduplicated, and the refusal or None."""
     values: list[Any] = []
     wrong = False
     for item in str(text).split(","):
@@ -133,6 +119,7 @@ def read_values(text: str, name: str) -> tuple[list[Any], str | None]:
 
 
 def read_number(value: float | None, name: str) -> tuple[int | None, str | None]:
+    """Read a number box's value as an integer setting, and the refusal or None."""
     if value is None:
         return None, "enter a value."
     number = int(value) if float(value).is_integer() else value
@@ -142,10 +129,12 @@ def read_number(value: float | None, name: str) -> tuple[int | None, str | None]
 
 
 def run_seconds(run: Run, cells: int) -> float:
+    """Scale the `SECONDS_PER_RUN` time of a run from `CELLS_TIMED` cells to `cells` cells."""
     return SECONDS_PER_RUN[run.method, run.dims] * cells / CELLS_TIMED
 
 
 def total_seconds(seconds: Sequence[float], at_once: int) -> float:
+    """Return the seconds of runs processed `at_once` in parallel, longest-processing-time first."""
     lanes = [0.0] * max(at_once, 1)
     for one in sorted(seconds, reverse=True):
         lanes[lanes.index(min(lanes))] += one
@@ -153,11 +142,13 @@ def total_seconds(seconds: Sequence[float], at_once: int) -> float:
 
 
 def runs_at_once(count: int) -> int:
+    """Return the number of embedding runs processed in parallel on this PC, without printing."""
     with contextlib.redirect_stdout(io.StringIO()):
         return int(worker_count(max_count=count, mem_per_worker=EMBED_MEM_PER_WORKER, unit="run"))
 
 
 def time_text(seconds: float) -> str:
+    """Return a duration in seconds as text, at least 1 s (e.g., `1 h 5 min`, `2 min 30 s`)."""
     whole = max(round(seconds), 1)
     hours, rest = divmod(whole, 3600)
     minutes, rest = divmod(rest, 60)
@@ -169,6 +160,7 @@ def time_text(seconds: float) -> str:
 
 
 def save_setup(exp: Experiment, setup: Mapping[str, Any]) -> Experiment:
+    """Save a set-up under `app.embedding`, raising `ValueError` if `app` is not a dict."""
     return save_app_value(exp, "embedding", copy.deepcopy(dict(setup)))
 
 
@@ -177,6 +169,7 @@ def _blank(value: object) -> bool:
 
 
 def sample_number(text: str) -> int | None:
+    """Return a sample ID read from text as an integer, or None when not an integer."""
     try:
         number = float(text)
     except ValueError:
@@ -185,6 +178,7 @@ def sample_number(text: str) -> int | None:
 
 
 def sample_names(cells: pd.DataFrame, exp: Experiment) -> dict[int, str]:
+    """Name each sample ID by the ID and the condition of the ID's first well in plate order."""
     if "sample_ID" not in cells or "well" not in cells:
         return {}
     pairs = cells[["sample_ID", "well"]].astype(str).drop_duplicates()
@@ -205,6 +199,7 @@ def sample_names(cells: pd.DataFrame, exp: Experiment) -> dict[int, str]:
 
 
 def subsample_is_current(exp: Experiment, subsample: ad.AnnData) -> bool:
+    """Return whether a subsample was drawn from the current cell table, False when absent."""
     table_uns: dict[str, Any] = {}
     path = adata_path(exp)
     if path.is_file():
@@ -215,6 +210,7 @@ def subsample_is_current(exp: Experiment, subsample: ad.AnnData) -> bool:
 
 
 def embedding_keys(adata: ad.AnnData) -> list[str]:
+    """List the `.obsm` keys with a record in `.uns["embeddings"]`, in natural order."""
     records = adata.uns.get(RECORDS, {})
     return sorted((key for key in adata.obsm if key in records), key=natural_key)
 
@@ -226,6 +222,7 @@ def _name(record: Mapping[str, Any]) -> str:
 
 
 def embedding_names(adata: ad.AnnData) -> dict[str, str]:
+    """Return a display name for each embedding key, numbering a repeated name (e.g., `(2)`)."""
     names: dict[str, str] = {}
     seen: dict[str, int] = {}
     for key in embedding_keys(adata):
@@ -240,6 +237,7 @@ def _joined(values: Iterable[Any]) -> str:
 
 
 def record_rows(adata: ad.AnnData, key: str) -> list[tuple[str, str]]:
+    """Return an embedding's record as (label, value) rows for the Embedding page's view tab."""
     record = adata.uns[RECORDS][key]
     rows = [
         ("Method", str(record["method"])),
@@ -249,7 +247,7 @@ def record_rows(adata: ad.AnnData, key: str) -> list[tuple[str, str]]:
     rows += [(str(name), str(value)) for name, value in sorted(dict(record.get("settings", {})).items())]
     used = zip(record["features"], record["scores"], strict=True)
     rows += [
-        ("Picked features", _joined(record["picked"])),
+        ("Chosen features", _joined(record["chosen"])),
         ("Samples", _joined(int(sample) for sample in record["samples"])),
         ("Values", VALUES_NAMES.get(str(record.get("values", ORIGINAL)), str(record.get("values")))),
         ("Ranking k", str(int(record["ranking_k"]))),

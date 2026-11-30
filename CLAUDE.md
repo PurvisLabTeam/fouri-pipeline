@@ -45,8 +45,10 @@ uv run python -m fouri.run reconvert --config experiment.json --wells B02 --forc
 `--settings` takes a step's settings as a JSON object and `--settings-file` as a YAML or JSON file; giving both is
 refused. Each `key=value` argument in any position, a `--wells` value holding `=` included, replaces one setting,
 with the value read as YAML (`8`, `true`, `[B02, B09]`), and the run record holds the merged settings. The Embedding
-step given no `runs` makes the runs of the experiment's saved set-up (`app.embedding`), each setting given replacing
-the set-up's. `--settings` that is not a JSON object is refused with exit code 2. `fouri.run.check_settings` refuses,
+step given no `runs` makes the runs of the experiment's saved set-up (`app.embedding`) or, with none saved, of the
+default set-up (every feature, every sample), as the Run page does, each setting given replacing the set-up's; with
+neither a saved set-up nor a cell table the step is refused. `--settings` that is not a JSON object is refused with
+exit code 2. `fouri.run.check_settings` refuses,
 before the started line, a setting the step does not take, a required setting missing, and a value whose type differs
 from the default's: a `true`/`false` default takes only `true` or `false`, a whole-number default a whole number, a
 decimal default a whole or decimal number, a text default (a `StrEnum` included) any text, a tuple default a list; a
@@ -60,8 +62,8 @@ the run, and exits with the step's code.
 `.github/workflows/checks.yml`, the workflow `Checks`, runs on every pull request and every push to `main`, on Ubuntu,
 Windows and macOS with `fail-fast` off and uv's cache off: `uv sync --locked`, `uv run ruff check src tests`,
 `uv run ruff format --check src tests`, `uv run mypy` and `uv run pytest -m "not gpu" -n 0 --tb=short`. On Ubuntu
-only, a step before `uv sync --locked` installs `xvfb`, `libgl1`, `libegl1`, `libxkbcommon-x11-0` and `libdbus-1-3`
-with `apt-get`, for the napari tests' virtual display.
+only, a step before `uv sync --locked` installs `libgl1`, `libegl1`, `libxkbcommon-x11-0` and `libdbus-1-3` with
+`apt-get`, for Qt.
 
 `.pre-commit-config.yaml` defines two git hooks, installed by `uv run pre-commit install` once per clone; a lab
 member's clone, never set up with that command, has no hooks. Before each commit, `ruff check --fix` and then
@@ -77,9 +79,9 @@ also read untracked files of the working tree.
 Tests are pytest under `tests/`, on a made-up three-well experiment (`tests/builders.py` writes what each
 step would have, `tests/conftest.py` the fixture); they cover only mistakes that would lose or miscount data
 without anyone noticing. `slow` marks a test that imports torch, Cellpose, PHATE or UMAP, `gpu` one that
-needs a CUDA GPU. The napari tests (`tests/test_viewers.py`) open a hidden napari viewer, which needs an OpenGL
-context: pytest-xvfb, in the dev group, starts a virtual X display for the run whenever Xvfb is installed
-(`sudo apt install xvfb` on a Linux workstation); without a display they fail. Under PyQt6 an exception escaping a Qt
+needs a CUDA GPU. The napari tests (`tests/test_viewers.py`) open a hidden napari viewer on Qt's offscreen
+platform. Their fixture replaces napari's OpenGL queries (`get_max_texture_sizes`, `get_gl_extensions`) with fixed
+values and vispy's command flush (`GLContext.flush_commands`) with one issuing no OpenGL call; the tests need no OpenGL context and no display. Under PyQt6 an exception escaping a Qt
 callback aborts the test process, so such a test calls the editor's handler directly. ruff and mypy are configured in `pyproject.toml`: ruff uses foursight's rule
 families, with docstrings optional but checked when present; mypy checks `src/fouri` (not strict) and skips
 pystackreg, cellpose and napari, which ship no type information. `fouri` is installed editable, so changes under
@@ -127,7 +129,7 @@ the writing and the reading side, so change them together.
 | Hand alignment (alignment viewer) | replaces one entry of `tmat_{well}.npy` per saved round with a hand alignment: matching cells clicked in the alignment viewer (`fouri.viewers.AlignmentViewer`); creates the file if Align rounds never ran | Measure cells |
 | Find artifacts | `masks/{well}/masks_{well}_round_{NNN}.npz` (`fouri.artifacts.find_artifacts`; the step `artifacts` in `fouri.run`, Find artifacts on the Run page): `final_{signal}` (true or false per pixel) and `outlines_{signal}` (numbered objects, 0 for none) for every channel in the round's round table, in the shape of the round's images; `masks_{well}_round_{NNN}.json` beside the `.npz`: `edited` and, per signal, `spread` and `pad`. Until the artifact U-Net is retrained, the step is a stub: every mask empty, `spread` and `pad` 0, `edited` false; `fouri.artifacts.round_masks` is the one function the U-Net replaces. The mask editor (`fouri.viewers.artifacts.ArtifactViewer`, Review in napari) writes the same two files for each saved round, with `edited` true and, per signal, each artifact's own `spread` and `pad` under `artifacts` (`{"1": {"spread": 3, "pad": 5}}`); Find artifacts never replaces such a round | Measure cells (`final_{signal}`); the mask editor (both files) |
 | Measure cells | `cell_data/cell_data_{well}_df.csv` (no row-number column; older ones have `Unnamed: 0`) | Build cell table |
-| Build cell table | `fullest_df.csv`, `standard_adata.h5ad` in `base_dir`: every cell no artifact mask covers, with `included` (true or false: whether the filters named in Build cell table's `filters` setting kept it) and a column per label named in its `labels` setting; excluded cells stay in both. Batch effects (`fouri.batch.correct_batches`; the step `batch` in `fouri.run`, Batch effects on the Run page) adds `layers["combat"]` (the ComBat-corrected z-scores, empty where not corrected) and `.uns["batch_effects"]` to `standard_adata.h5ad`, and the same layer to `standard_adata_sub.h5ad` when that file exists and was cut from the same cell table (one cut from an earlier cell table receives no layer, and the step says so); Build cell table writes `standard_adata.h5ad` again without either and removes the layer from `standard_adata_sub.h5ad` | Embedding, Batch effects |
+| Build cell table | `fullest_df.csv`, `standard_adata.h5ad` in `base_dir`: every cell no artifact mask covers, with `included` (true or false: whether the filters named in Build cell table's `filters` setting kept it) and a column per label named in its `labels` setting; excluded cells stay in both. Batch effects (`fouri.batch.correct_batches`; the step `batch` in `fouri.run`, Batch effects on the Run page) adds `layers["combat"]` (the ComBat-corrected z-scores, empty where not corrected) and `.uns["batch_effects"]` to `standard_adata.h5ad`, and the same layer to `standard_adata_sub.h5ad` when that file exists and was drawn from the same cell table (one drawn from an earlier cell table receives no layer, and the step says so); Build cell table writes `standard_adata.h5ad` again without either and removes the layer from `standard_adata_sub.h5ad` | Embedding, Batch effects |
 | Embedding | `standard_adata_sub.h5ad` in `base_dir`: the subsample with every measurement, each embedding in `.obsm` and the settings that made it in `.uns["embeddings"]`. Rerunning the subsample replaces the file and its embeddings | — |
 | Export | `exports/<name>.h5ad` or `exports/<name>.csv` in `base_dir` (`fouri.export.export_cells`, not listed on the Run page: the app's Export page, `fouri/app/pages/export.py`, starts the step and lists the exports made, with Load settings, which refills its form from the run record, and Delete): the included cells, or with embeddings the subsampled cells still included, each with its metadata, label columns and the features chosen, as measurements, z-scores (as built or from `layers["combat"]`) or both; an existing file is replaced only with `overwrite`, which the page sends after asking | nothing in the pipeline |
 
@@ -183,7 +185,7 @@ Every output a step writes goes through `io.written_whole`: it is written to its
 (an error or Ctrl+C), so a stopped run never leaves a half-written file that would count as done and an earlier
 file stays as it was. Readers match exact names or the `.tif` suffix, so a `.partial` left by a killed process is
 never read. `save_transforms` hands `numpy.save` an open file, since it adds `.npy` to any other name.
-Every step takes `wells=` (checked and put in plate order by `Experiment.pick_wells`); `None` means every well.
+Every step takes `wells=` (checked and put in plate order by `Experiment.choose_wells`); `None` means every well.
 
 Build cell table replaces `fullest_df.csv` and `standard_adata.h5ad` together or not at all: both are written under
 their `.partial` names, then the old CSV is set aside, the new CSV and then the new h5ad are renamed in, every rename

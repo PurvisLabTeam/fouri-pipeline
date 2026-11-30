@@ -1,7 +1,11 @@
-"""What the whole app shares while it runs: the open experiment, light or dark, the GPU, the run.
+"""State shared by the app's pages: the open experiment, the color mode, the GPU, and the run.
 
-The app is one window used by one person, so this is one object for the app, not one per
-browser tab.
+`STATE` is the single `AppState` of the app process, shared by every browser tab.
+`open_experiment` and `reopen_last` set the open experiment. `find_gpu` checks for a CUDA GPU.
+`poll_run` and `stop_run` act on the run going. `save_app_value` writes a single key under `app` in
+the `experiment.json` file. `kept_choices` returns the choices kept in memory for a page.
+`open_experiment` empties the kept choices of every page when a different `experiment.json` file is
+opened.
 """
 
 from __future__ import annotations
@@ -24,7 +28,7 @@ APP_NOT_READ = "experiment.json's app entry can't be read; nothing was saved."
 
 @dataclass
 class AppState:
-    """What the whole app shares: the experiment open, light or dark, the GPU found, the run."""
+    """State shared by every page of the app, held in `STATE`."""
 
     experiment: Experiment | None = None
     dark: bool = False
@@ -38,10 +42,7 @@ STATE = AppState()
 
 
 async def find_gpu() -> None:
-    """Check for a GPU in a program of its own and keep what it found.
-
-    The app does this once, when it starts. A check that fails leaves ``gpu`` as None: no GPU found.
-    """
+    """Set `STATE.gpu` from `check_gpu`, with `STATE.checking_gpu` true until the check ends."""
     STATE.checking_gpu = True
     try:
         STATE.gpu = await check_gpu()
@@ -50,28 +51,24 @@ async def find_gpu() -> None:
 
 
 def run_going() -> bool:
-    """Return whether a run is going."""
+    """Return whether a run is going: `STATE.run` set and not finished."""
     return STATE.run is not None and not STATE.run.finished
 
 
 def poll_run() -> None:
-    """Read the run's progress, starting its next step when one ends; the app calls this on a timer.
-
-    It runs for the whole app rather than for one page, so a run goes on, and the header stays
-    right, whichever page is open.
-    """
+    """Poll the run going through `Run.poll`, called every `POLL_SECONDS` by the app's timer."""
     if STATE.run is not None and not STATE.run.finished:
         STATE.run.poll()
 
 
 def stop_run() -> None:
-    """Stop the run going, if any: the step ends as stopped after its current items."""
+    """Stop the run going through `Run.stop`, when a run is going."""
     if STATE.run is not None and not STATE.run.finished:
         STATE.run.stop()
 
 
 def open_experiment(path: str | Path) -> Experiment:
-    """Load an experiment.json or its folder as the open experiment, and record the path as last."""
+    """Open the experiment at `path` in the app, and record the config path for `reopen_last`."""
     experiment = load_config(path, announce=False)
     if STATE.experiment is None or str(STATE.experiment.config_path) != str(experiment.config_path):
         STATE.kept.clear()
@@ -81,6 +78,7 @@ def open_experiment(path: str | Path) -> Experiment:
 
 
 def save_app_value(exp: Experiment, key: str, value: Any) -> Experiment:
+    """Save `value` as the config's `app.<key>`, raising `ValueError` if `app` is not a dict."""
     with open(exp.config_path, encoding="utf-8") as file:
         config = json.load(file)
     app_value = config.get("app")
@@ -92,11 +90,12 @@ def save_app_value(exp: Experiment, key: str, value: Any) -> Experiment:
 
 
 def kept_choices(page: str) -> dict[str, Any]:
+    """Return the dict of choices kept for a page (e.g., `run`), created empty when absent."""
     return STATE.kept.setdefault(page, {})
 
 
 def reopen_last() -> Experiment | None:
-    """Open the experiment this user had open last; return None when its file is gone."""
+    """Open the last opened experiment, or return None when no existing file is recorded."""
     last = app.storage.general.get(LAST_EXPERIMENT)
     if not last or not Path(last).is_file():
         return None
