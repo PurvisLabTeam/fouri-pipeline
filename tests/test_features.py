@@ -1,3 +1,5 @@
+from collections import Counter
+
 import pandas as pd
 import pytest
 from builders import aligned, converted, measured, segmented, varied_cell_data, with_metadata
@@ -83,3 +85,48 @@ def test_reserved_names_hold_measured_metadata_and_table_columns(experiment: Exp
 
     assert unconverted == {"sample_ID", "treatment", "treatment time", "dose", "well", "label", "included"}
     assert features.reserved_names(exp) == unconverted | set(features.measured_columns(exp))
+
+
+def _strata_cells() -> tuple[pd.Series, pd.Series]:
+    cells = pd.DataFrame(
+        {
+            "well": ["B02"] * 10 + ["B03"] * 6 + ["C02"] * 3,
+            "shown": [True] * 14 + [False] * 5,
+        }
+    )
+    cells = cells.sample(frac=1, random_state=1).set_axis(range(100, 119))
+    wells = cells["well"].astype(pd.CategoricalDtype(["B02", "B03", "C02", "C03"], ordered=True))
+    return wells, cells["shown"]
+
+
+def test_every_well_gives_the_same_number_of_cells() -> None:
+    wells, shown = _strata_cells()
+
+    capped = features.stratified_rows(wells, shown, 3)
+    smallest = features.stratified_rows(wells, shown, 100)
+
+    assert capped.per_well == 3
+    assert Counter(wells.loc[capped.rows]) == {"B02": 3, "B03": 3}
+    assert shown.loc[capped.rows].all()
+    assert smallest.per_well == 4
+    assert Counter(wells.loc[smallest.rows]) == {"B02": 4, "B03": 4}
+    assert shown.loc[smallest.rows].all()
+    assert smallest.rows.is_unique
+
+
+def test_a_well_with_no_cell_shown_is_left_out_and_named() -> None:
+    wells, shown = _strata_cells()
+
+    strata = features.stratified_rows(wells, shown, 3)
+
+    assert strata.excluded == ["C02"]
+    assert "C02" not in set(wells.loc[strata.rows])
+
+
+def test_the_same_seed_gives_the_same_rows() -> None:
+    wells, shown = _strata_cells()
+
+    first = features.stratified_rows(wells, shown, 3)
+    again = features.stratified_rows(wells, shown, 3)
+
+    pd.testing.assert_index_equal(first.rows, again.rows)

@@ -1,7 +1,11 @@
-"""Picking a file or a folder on this PC.
+"""Dialogs of the app: a chooser for a file or a directory on this PC, and a confirmation question.
 
-In the app's own window this opens the system's file dialog. In a browser tab a page cannot
-learn a file's path, so an in-app dialog lists this PC's folders instead.
+`pick_file` and `pick_folder` open a dialog listing the subdirectories of a directory and, for a
+file, the files with the suffix sought. The dialog opens at `start`, else at the nearest existing
+directory above `start`, else at the home directory. The dialog is the same in the native window and
+in a browser tab. Enter on a typed directory holding the file named by `pick_file`'s `name` chooses
+that file, matched regardless of case, the exact spelling first. `ask` shows a question with Cancel
+and a confirming button.
 """
 
 from __future__ import annotations
@@ -13,7 +17,7 @@ from nicegui import ui
 
 
 def _start_folder(start: str | Path) -> Path:
-    """Return the folder a dialog opens in: ``start`` or the nearest folder above it, else home."""
+    """Return the directory a dialog opens in: ``start`` or the nearest parent, else home."""
     path = Path(start).expanduser() if str(start).strip() else Path.home()
     for folder in (path, *path.parents):
         if folder.is_dir():
@@ -36,10 +40,11 @@ def _named_file(folder: Path, name: str | None) -> Path | None:
 
 
 async def _listing_dialog(start: Path, *, suffix: str | None, name: str | None = None) -> Path | None:
-    """List folders, and ``suffix`` files when picking a file; return the pick or None.
+    """List directories, and ``suffix`` files when choosing a file; return the choice or None.
 
-    The box at the top shows the folder listed. Enter on a path typed there goes to that folder,
-    or picks a ``suffix`` file; a path without a drive or root is read against the folder listed.
+    The box at the top shows the directory listed. Enter on a path typed there goes to that
+    directory, or chooses a ``suffix`` file; a path without a drive or root is read against the
+    directory listed.
     """
     here = start
     with ui.dialog() as dialog, ui.card().classes("w-[560px]"):
@@ -87,10 +92,10 @@ async def _listing_dialog(start: Path, *, suffix: str | None, name: str | None =
                     dialog.submit(path)
                     return
                 kind = "is a file" if suffix is None else f"isn't a {suffix} file"
-                ui.notify(f"{path.name} {kind}; showing its folder.", type="warning")
+                ui.notify(f"{path.name} {kind}; showing its directory.", type="warning")
                 go(path.parent)
             else:
-                ui.notify(f"No such folder: {path}", type="negative")
+                ui.notify(f"No such directory: {path}", type="negative")
                 where.value = str(here)
 
         where.on("keydown.enter", go_typed)
@@ -98,7 +103,7 @@ async def _listing_dialog(start: Path, *, suffix: str | None, name: str | None =
         with ui.row().classes("w-full justify-end mt-2"):
             ui.button("Cancel", on_click=lambda: dialog.submit(None)).props("flat")
             if suffix is None:
-                ui.button("Use this folder", on_click=lambda: dialog.submit(here))
+                ui.button("Use this directory", on_click=lambda: dialog.submit(here))
     chosen = await dialog
     dialog.delete()
     return chosen if isinstance(chosen, Path) else None
@@ -109,16 +114,17 @@ async def _pick(start: str | Path, *, suffix: str | None, name: str | None = Non
 
 
 async def pick_file(start: str | Path, *, suffix: str, name: str | None = None) -> Path | None:
-    """Return a ``suffix`` file picked in a dialog opened at ``start``, or None if canceled."""
+    """Return a `suffix` file chosen in a dialog opened at `start`, or None when canceled."""
     return await _pick(start, suffix=suffix, name=name)
 
 
 async def pick_folder(start: str | Path) -> Path | None:
-    """Return a folder picked in a dialog opened at ``start``, or None if canceled."""
+    """Return a directory chosen in a dialog opened at `start`, or None when canceled."""
     return await _pick(start, suffix=None)
 
 
 async def ask(question: str, yes: str) -> bool:
+    """Show `question` in a dialog, and return whether the button labeled `yes` was clicked."""
     with ui.dialog() as dialog, ui.card().classes("p-5 gap-3 max-w-lg"):
         ui.label(question).classes("text-sm")
         with ui.row().classes("w-full justify-end gap-2"):

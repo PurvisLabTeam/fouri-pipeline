@@ -426,7 +426,7 @@ def test_reconvert_with_no_changed_well_runs_nothing(
 
 
 UMAP_RUN = {"method": "UMAP", "dims": 2, "top_n": 2, "settings": {"n_neighbors": 5}}
-PICKED = ["nuc_area", "R0_pRB_nuc_mean", "R0_RB_nuc_mean"]
+CHOSEN = ["nuc_area", "R0_pRB_nuc_mean", "R0_RB_nuc_mean"]
 PER_SAMPLE_AREAS = {**MIDDLE_AREAS, "name": "middle areas per sample", "per_sample": True}
 
 
@@ -436,7 +436,7 @@ def _table_files(exp: Experiment) -> dict[Path, bytes]:
 
 
 def _embed(exp: Experiment, **options: Any) -> list[str]:
-    return run.make_embeddings(exp, [UMAP_RUN], PICKED, ranking_k=5, **options)
+    return run.make_embeddings(exp, [UMAP_RUN], CHOSEN, ranking_k=5, **options)
 
 
 def test_a_failed_anndata_write_leaves_both_files_as_they_were(
@@ -679,7 +679,7 @@ def test_an_int_is_taken_for_a_float_setting(step: Step, settings: dict[str, Any
 
 
 EMBEDDING_SETUP = {
-    "picked": ["nuc_area", "R0_pRB_nuc_mean"],
+    "chosen": ["nuc_area", "R0_pRB_nuc_mean"],
     "samples": [1, 3],
     "ranking_k": 10,
     "top_n": [2],
@@ -737,7 +737,7 @@ def test_given_settings_replace_the_saved_setups(experiment: Experiment, monkeyp
     assert outcome == "done"
     assert _sorted_runs(recorded.pop("runs")) == TICKED_RUNS
     assert recorded == {
-        "picked": ["nuc_area", "R0_pRB_nuc_mean"],
+        "chosen": ["nuc_area", "R0_pRB_nuc_mean"],
         "samples": [1, 3],
         "ranking_k": 10,
         "seed": 7,
@@ -772,12 +772,37 @@ def test_embedding_settings_keep_the_ticked_runs_and_the_setup(experiment: Exper
     kept = dict(settings)
     assert _sorted_runs(kept.pop("runs")) == TICKED_RUNS
     assert kept == {
-        "picked": ["nuc_area", "R0_pRB_nuc_mean"],
+        "chosen": ["nuc_area", "R0_pRB_nuc_mean"],
         "samples": [1, 3],
         "ranking_k": 10,
         "seed": 3,
         "values": "combat",
     }
+
+
+FROM_THE_SECOND_WELL = _nuc_area_between("from the second well", 34, 100)
+DEFAULT_RUN = {
+    "method": "PHATE",
+    "dims": 3,
+    "top_n": 6,
+    "settings": {"knn": 80, "t": "auto", "gamma": 1, "decay": 40, "n_pca": 100},
+}
+
+
+def test_embedding_settings_with_no_setup_use_every_feature_and_sample(experiment: Experiment) -> None:
+    varied_cell_data(experiment)
+    exp = with_metadata(experiment, "B02", sample_ID=3)
+    exp = with_metadata(exp, "C02", sample_ID=1)
+    exp = with_filters(exp, [FROM_THE_SECOND_WELL])
+    run.build_cell_table(exp, filters=[FROM_THE_SECOND_WELL["name"]])
+    features = list(ad.read_h5ad(io.adata_path(exp)).var_names)
+
+    settings = embedding_settings(exp)
+
+    assert settings is not None
+    kept = dict(settings)
+    assert kept.pop("runs") == [DEFAULT_RUN]
+    assert kept == {"chosen": features, "samples": [1, 2], "ranking_k": 100, "seed": 42, "values": "original"}
 
 
 @pytest.mark.parametrize(
@@ -945,7 +970,7 @@ def test_no_measured_well_is_refused_before_any_cell_data_is_read(
 
 EMBEDDING_REFUSALS = [
     pytest.param({"values": "corrected"}, id="unknown-values"),
-    pytest.param({"picked": [*PICKED, "R9_none_nuc_mean"]}, id="feature-not-in-x"),
+    pytest.param({"chosen": [*CHOSEN, "R9_none_nuc_mean"]}, id="feature-not-in-x"),
     pytest.param({"runs": [{**UMAP_RUN, "method": "tSNE"}]}, id="unknown-method"),
     pytest.param({"runs": [{**UMAP_RUN, "top_n": 4}]}, id="top-n-too-large"),
     pytest.param({"values": "combat"}, id="combat-without-a-layer"),
@@ -964,11 +989,11 @@ def test_every_embedding_refusal_leaves_the_subsample_unchanged(
     if existing:
         subsampled(experiment, list(range(12)), "X_phate_3d_top2_knn5")
     before = io.adata_sub_path(experiment).read_bytes() if existing else None
-    options: dict[str, Any] = {"runs": [UMAP_RUN], "picked": PICKED, "ranking_k": 5, **change}
-    runs, picked = options.pop("runs"), options.pop("picked")
+    options: dict[str, Any] = {"runs": [UMAP_RUN], "chosen": CHOSEN, "ranking_k": 5, **change}
+    runs, chosen = options.pop("runs"), options.pop("chosen")
 
     with pytest.raises(ValueError):
-        run.make_embeddings(experiment, runs, picked, overwrite=True, **options)
+        run.make_embeddings(experiment, runs, chosen, overwrite=True, **options)
 
     if existing:
         assert io.adata_sub_path(experiment).read_bytes() == before

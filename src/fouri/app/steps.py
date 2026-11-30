@@ -1,9 +1,11 @@
-"""The steps as the Run page offers them: what each does, and the settings its card shows.
+"""The pipeline steps as offered on the Run page, with the settings shown on each step card.
 
-A setting's default is read from the step function's signature, and a card shows only the
-settings its function takes today, so a parameter added to a step function appears here once it
-has a row in ``SETTINGS``. The functions are looked up, never called: each step runs as its own
-program.
+`SETTINGS` lists the settings each step card can show. `DESCRIPTIONS` holds the line describing each
+step. `shown_settings` selects the settings taken by the step's function. `default` reads a
+setting's default from the signature of the step's function. `settings_for` builds the settings
+sent to the step's subprocess. Each step's function is looked up through `fouri.run.step_function`
+and not called. `changed_well_line` describes a changed well for the Run page's question before
+Convert images converts the well again.
 """
 
 from __future__ import annotations
@@ -28,7 +30,7 @@ BUILT_IN_MODEL = "Cellpose-SAM (built in)"
 
 @dataclass(frozen=True)
 class Setting:
-    """One setting a step card shows: the parameter, its label, its control."""
+    """A step setting shown on a step card, with the setting's label and the kind of control."""
 
     name: str
     label: str
@@ -37,11 +39,13 @@ class Setting:
 
 
 def model_choices() -> dict[Any, str]:
+    """Return Segment nuclei's `model` choices: Cellpose-SAM (None), then each kept model."""
     models, _ = kept_models()
     return {None: BUILT_IN_MODEL} | {model.name: shown_name(model) for model in models}
 
 
 def models_left_out() -> str | None:
+    """Return the line naming the unreadable kept models, or None when every model is readable."""
     _, skipped = kept_models()
     return f"Left out, model.json can't be read: {', '.join(skipped)}." if skipped else None
 
@@ -85,6 +89,7 @@ DESCRIPTIONS = {
 WELL_WORKER_STEPS = (Step.CONVERT, Step.ALIGN, Step.MEASURE)
 
 RUN_PAGE_STEPS: tuple[Step, ...] = tuple(step for step in Step if step not in (Step.EXPORT, Step.FINETUNE))
+OVERWRITE_STEPS: tuple[Step, ...] = (*PER_WELL_STEPS, Step.EMBEDDING)
 
 
 def _parameters(step: Step) -> dict[str, inspect.Parameter]:
@@ -94,28 +99,25 @@ def _parameters(step: Step) -> dict[str, inspect.Parameter]:
 
 
 def shown_settings(step: Step) -> list[Setting]:
-    """Return the settings a step's card shows: the rows whose parameter its function takes."""
+    """Return the step's rows of `SETTINGS` that name a parameter of the step's function."""
     parameters = _parameters(step)
     return [setting for setting in SETTINGS[step] if setting.name in parameters]
 
 
 def default(step: Step, name: str) -> Any:
-    """Return a setting's default, from the step function's signature."""
+    """Return a setting's default value, read from the signature of the step's function."""
     return _parameters(step)[name].default
 
 
 def whole_number(step: Step, name: str) -> bool:
-    """Return whether a number setting takes whole numbers: its default is one, and not a float."""
+    """Return whether a setting takes integers: an int default and no `float` in the annotation."""
     parameter = _parameters(step)[name]
     value = parameter.default
     return isinstance(value, int) and not isinstance(value, bool) and "float" not in str(parameter.annotation)
 
 
 def can_tick(step: Step) -> bool:
-    """Return whether a card can be ticked: every setting its function takes has a default.
-
-    Embedding needs the runs and features set up on the Embedding page, so it can't be ticked yet.
-    """
+    """Return whether every parameter of the step's function after the Experiment has a default."""
     return all(parameter.default is not inspect.Parameter.empty for parameter in _parameters(step).values())
 
 
@@ -127,10 +129,10 @@ def _as_set(step: Step, name: str, value: Any) -> Any:
 
 
 def settings_for(step: Step, shown: Mapping[str, Any], *, overwrite: bool, workers: int | None) -> dict[str, Any]:
-    """Return the settings object a step's card sends to its program."""
+    """Return the settings sent to the step's subprocess, without blank or default shown values."""
     parameters = _parameters(step)
     settings: dict[str, Any] = {}
-    if step in PER_WELL_STEPS and "overwrite" in parameters:
+    if step in OVERWRITE_STEPS and "overwrite" in parameters:
         settings["overwrite"] = overwrite
     if workers is not None and step in WELL_WORKER_STEPS and "n_workers" in parameters:
         settings["n_workers"] = workers
@@ -156,6 +158,7 @@ def _output_names(exp: Experiment, well: str) -> dict[Path, str]:
 
 
 def changed_well_line(exp: Experiment, changed: ChangedWell) -> str:
+    """Return the line for a `ChangedWell`: changed rounds, outputs, and hand-edited rounds."""
     names = _output_names(exp, changed.well)
     outputs = ", ".join(names.get(path, path.name) for path in changed.outputs)
     line = f"{changed.well} ({', '.join(changed.rounds)} changed): {outputs}."

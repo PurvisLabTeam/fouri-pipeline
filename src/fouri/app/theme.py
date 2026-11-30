@@ -1,8 +1,9 @@
-"""The app's look: a violet palette in light and dark, one font, flat cards, and figures to match.
+"""The app's visual theme: the palette in light and dark mode, the font, and the figure colors.
 
-The palette lives in CSS variables, so the class Quasar puts on the page body in dark mode
-switches every color at once. Plotly figures cannot read CSS, so ``restyle`` sets their colors
-for the mode.
+`apply_theme` adds the palette, the font, and the default control styles to the page being built.
+The palette is set as CSS variables, with the dark mode values under the body class `body--dark`.
+`restyle` sets the colors of a Plotly figure for the color mode. `on_white_panel` returns whether a
+figure is shown on a white panel in dark mode.
 """
 
 from __future__ import annotations
@@ -64,7 +65,7 @@ body {{ font-family: Inter, system-ui, -apple-system, "Segoe UI", sans-serif; ba
 
 
 def apply_theme() -> None:
-    """Add the palette, font and card styles to the page being built."""
+    """Add the palette, the font, and the default styles of the controls to the page being built."""
     ui.add_css(CSS)
     ui.colors(
         primary=LIGHT["primary"],
@@ -113,7 +114,7 @@ def _numbers(color: Any) -> bool:
 
 
 def colored_by_value(fig: go.Figure) -> bool:
-    """Return whether the figure colors its points by a number on a color scale."""
+    """Return whether a figure has point traces colored by numeric values on a color scale."""
     return any(
         trace.type in POINTS and (trace.marker.coloraxis is not None or _numbers(trace.marker.color))
         for trace in fig.data
@@ -121,18 +122,12 @@ def colored_by_value(fig: go.Figure) -> bool:
 
 
 def on_white_panel(fig: go.Figure, *, dark: bool) -> bool:
-    """Return whether the figure belongs on a white panel: dark mode, points colored by value."""
+    """Return whether a figure is shown on a white panel: dark mode with points colored by value."""
     return dark and colored_by_value(fig)
 
 
 def restyle(fig: go.Figure, *, dark: bool) -> go.Figure:
-    """Return the figure styled for the mode, with its color scales and ranges untouched.
-
-    The figure is changed in place: a transparent background with the mode's text, grid and
-    axis colors. Points colored by a value keep the light style on a white background even in
-    dark mode, since a scale's dark end would sink into a dark one. Otherwise, in dark mode,
-    fouri.plots' colors turn lighter and bars get dark outlines.
-    """
+    """Set `fig`'s colors in place for the color mode, color scales excluded, and return `fig`."""
     white = on_white_panel(fig, dark=dark)
     dark = dark and not white
     palette = DARK if dark else LIGHT

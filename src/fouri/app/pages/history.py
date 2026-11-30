@@ -1,3 +1,10 @@
+"""The History page: the runs of the experiment's run record, newest first.
+
+Each run read by `fouri.app.records.read_runs` is a row of the table, with the start time, the
+steps, the wells, the result, the total duration of the ended steps, and the notes (e.g.,
+`segmentation on the CPU`, `failed: C02`). The run going has the result `running`.
+"""
+
 from __future__ import annotations
 
 import datetime as dt
@@ -18,7 +25,7 @@ COLUMNS = [
         ("steps", "Steps"),
         ("wells", "Wells"),
         ("result", "Result"),
-        ("took", "Took"),
+        ("took", "Duration"),
         (NOTES, "Notes"),
     ]
 ]
@@ -47,6 +54,7 @@ def _table_row(key: int, row: RunRow) -> dict[str, object]:
 
 @ui.page("/history")
 def history_page() -> None:
+    """Build the History page, or a link to the Experiment page with no experiment open."""
     with page_frame("History"):
         exp = STATE.experiment
         if exp is None:
@@ -58,7 +66,7 @@ def history_page() -> None:
         runs = read_runs(exp, running=running)
         with ui.card().classes("w-full p-5 gap-2"):
             ui.label("Runs").classes(SECTION_TITLE)
-            ui.label("Also saved in the results folder, with each run's settings and fouri version.").classes(
+            ui.label("Also saved in the results directory, with each run's settings and 4i Pipeline version.").classes(
                 "text-sm muted"
             )
             if not runs:

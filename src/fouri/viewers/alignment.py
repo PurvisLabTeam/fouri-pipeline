@@ -1,4 +1,16 @@
-"""@TODO."""
+"""Hand alignment editor: rigid alignment of each round onto the anchor round from clicked cells.
+
+`AlignmentViewer` draws the nuclei of the anchor round in magenta and the nuclei of the round shown
+in green, read from the label (segmentation mask) files. Every round of the round table other than
+the anchor round is offered. A round starts from the round's saved transform in the transforms file
+(`fouri.io.load_transforms`) or, with Start from set to No alignment, from no transform. A round
+without a saved transform (a NaN matrix, or a round beyond the file) starts unaligned. Clicks
+alternate between a cell of the anchor round and the same cell in the round shown. A click is moved
+to the center of the cell clicked. A click outside a cell is removed. Fit requires at least
+`MIN_PAIRS` pairs, with two anchor clicks at least `MIN_SPREAD` times the shorter side of the image
+apart. A fit not yet saved is an unsaved edit of the round. A change of Start from shows the Save,
+Discard, or Cancel question, as a well or round switch does.
+"""
 
 from collections.abc import Callable
 from typing import Any
@@ -30,6 +42,8 @@ KEY_FIT = "Shift+F"
 
 
 class AlignmentViewer(BaseViewer):
+    """A napari editor for aligning each round of a well onto the anchor round by clicked cells."""
+
     title = "Hand alignment"
     asks_on_round_switch = True
 
@@ -48,6 +62,7 @@ class AlignmentViewer(BaseViewer):
     start_from: RadioButtons
 
     def fit(self) -> None:
+        """Fit a rigid transform to the clicked cell pairs and show the round transformed."""
         next_layer, next_click = self._next_turn()
         complete_pairs = min(len(self.anchor_clicks.data), len(self.round_clicks.data))
         if complete_pairs < MIN_PAIRS:
@@ -87,6 +102,7 @@ class AlignmentViewer(BaseViewer):
         self._wait_for(next_layer, message)
 
     def undo(self) -> None:
+        """Remove the last click, from the anchor round or the round; the fit shown is unchanged."""
         anchor_counts = len(self.anchor_clicks.data)
         round_counts = len(self.round_clicks.data)
         success_prefix = "Removed the last click."
@@ -104,9 +120,10 @@ class AlignmentViewer(BaseViewer):
         self._wait_for(self.anchor_clicks, message)
 
     def save(self) -> None:
+        """Write the round's fit to the transforms file (`fouri.align.save_manual_transform`)."""
         next_layer, next_click = self._next_turn()
         if self.fitted_pairs == 0:
-            self._wait_for(next_layer, f"Press Fit before saving; nothing has been fitted yet. {next_click}")
+            self._wait_for(next_layer, f"No fit to save. Press Fit first. {next_click}")
             return
         save_manual_transform(
             self.exp, self.well, self.round_index, np.asarray(self.round_layer.affine, dtype=np.float64)
@@ -120,7 +137,7 @@ class AlignmentViewer(BaseViewer):
     def _build_layers(self) -> None:
         self.unsaved_fit = False
         clicks = {"size": 40, "canvas_size_limits": (12, 30), "ndim": 2}
-        # 1 x 1 placeholders until _load_well and _load_round put a well's images in
+        # 1 x 1 placeholders until _load_well and _load_round add a well's images
         placeholder = np.zeros((1, 1), dtype=bool)
 
         self.anchor_layer = self.viewer.add_image(
@@ -184,7 +201,7 @@ class AlignmentViewer(BaseViewer):
         start_position = saved if self.start_from.value == SAVED_ALIGNMENT and saved is not None else np.eye(3)
 
         if self.start_from.value == SAVED_ALIGNMENT and saved is None:
-            first_message = f"{round_name} has no saved alignment yet, so it starts unaligned. " + first_message
+            first_message = f"{round_name} has no saved alignment yet and starts unaligned. " + first_message
 
         self.fitted_pairs = 0
         self.unsaved_fit = False

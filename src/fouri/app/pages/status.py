@@ -1,3 +1,13 @@
+"""The Status page: the state of the pipeline steps for each well and for the whole experiment.
+
+For each well, the page shows the condition and, for each per-well step, the state with the rounds
+done out of the rounds listed in `info_exp.csv` (`fouri.status.step_status`), or the reason for a
+blocked state. For Build cell table, Batch effects, and Embedding, the page shows the state and the
+time the output file was written (`fouri.status.experiment_status`). Refresh reads
+`experiment.json` and the output files again. An error in reading the files is shown in place of
+the states.
+"""
+
 from __future__ import annotations
 
 from nicegui import ui
@@ -18,7 +28,8 @@ STATE_ICONS = {
     State.BLOCKED: ("error", "#DC2626"),
 }
 COUNTS_LINE = (
-    "Counts are rounds done out of the rounds in info_exp.csv; alignment leaves out the anchor round. "
+    "Each count is the rounds completed out of the rounds listed in info_exp.csv. "
+    "The Align rounds count excludes the anchor round. "
     "After a correction in Review, rerun Measure cells for that well with Overwrite on."
 )
 
@@ -98,6 +109,7 @@ def _content(config_path: str) -> None:
 
 @ui.page("/status")
 def status_page() -> None:
+    """Build the Status page, or a link to the Experiment page with no experiment open."""
     with page_frame("Status"):
         exp = STATE.experiment
         if exp is None:

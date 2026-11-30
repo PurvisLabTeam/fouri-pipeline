@@ -1,3 +1,14 @@
+"""The Export page: the form for a new export and the list of export files.
+
+Export starts the Export step (`fouri.export.export_cells`) as a run of one step and opens the Run
+page, after a confirmation when the export file exists. The form shows the number of cells that the
+export will hold (`fouri.app.exports.export_counts`) and the filters that the cell table was built
+with. A warning is shown when the switched-on filters differ. Each export file listed has Load
+settings, which refills the form from the run record, and Delete, after a confirmation. The form's
+settings are kept between pages (`fouri.app.state.kept_choices`). Without a cell table, the page
+shows a card linking to the Run page.
+"""
+
 from __future__ import annotations
 
 from typing import Any
@@ -34,27 +45,27 @@ from fouri.parallel import error_in_words
 from fouri.status import Step
 
 SECTION_TITLE = "text-[1.05rem] font-semibold"
-TITLE_LINE = "Write the included cells to a file to take elsewhere: AnnData for Python, CSV for anything else."
+TITLE_LINE = "Write the included cells to a file: AnnData (.h5ad) for Python, CSV for spreadsheets and other tools."
 FORMATS = {FileFormat.ANNDATA.value: "AnnData (.h5ad)", FileFormat.CSV.value: "CSV"}
 KINDS = {FileFormat.ANNDATA.value: "AnnData", FileFormat.CSV.value: "CSV"}
 VALUES = {Values.MEASURED.value: "Measurements", Values.ZSCORES.value: "Z-scores", Values.BOTH.value: "Both"}
 CORRECTED = "ComBat-corrected z-scores"
 ALL_FEATURES = "All features"
 SUBSAMPLED_ONLY = "With embeddings, the export holds only the subsampled cells."
-PICK_FEATURE = "Pick at least one feature."
+CHOOSE_FEATURE = "Choose at least one feature."
 FILTERS_USED = "The cell table was built with the filters: {names}."
 NO_FILTERS_USED = "The cell table was built with no filters."
-NO_RECORD = "The run record doesn't say which filters built the cell table."
+NO_RECORD = "The run record does not name the filters the cell table was built with."
 FILTERS_CHANGED = "The filters switched on now are different. Run Build cell table to export with them."
 FILTERS_UNREADABLE = "The saved filters can't be read. Fix them on the Filters page."
-GONE_FEATURES = "Not in the cell table any more, so left out:"
-GONE_EMBEDDINGS = "Not in the subsample any more, so left out:"
-NO_COMBAT_NOW = "No ComBat-corrected copy any more, so the z-scores are as built."
+GONE_FEATURES = "Excluded, no longer in the cell table:"
+GONE_EMBEDDINGS = "Excluded, no longer in the subsample:"
+NO_COMBAT_NOW = "The cell table no longer holds ComBat-corrected z-scores. The export uses the z-scores as built."
 REPLACE = "Replace exports/{file}?"
 DELETE = "Delete exports/{file}?"
 DELETED = "Deleted exports/{file}."
 NO_EXPORTS = "No exports yet."
-NO_TABLE = "Run Build cell table first: the export reads its cell table."
+NO_TABLE = "Run Build cell table first."
 LIST_COLUMNS = ("Name", "Kind", "Cells", "Size", "Written", "")
 LIST_GRID = "minmax(0,2fr) auto auto auto auto auto"
 SIZE_UNITS = (("GB", 1024**3), ("MB", 1024**2), ("KB", 1024))
@@ -65,6 +76,7 @@ def _cells_text(number: int) -> str:
 
 
 def counts_text(counts: Counts, *, corrected: bool) -> str:
+    """Return the line of an export's cell counts, with the uncorrected count if `corrected`."""
     inside = f"{counts.filtered:,} filtered"
     if corrected:
         inside += f"; {counts.uncorrected:,} with no corrected values"
@@ -75,6 +87,7 @@ def counts_text(counts: Counts, *, corrected: bool) -> str:
 
 
 def size_text(size: int) -> str:
+    """Return a file size in bytes as text in 1024-based units (e.g., `1.5 MB`, `512 B`)."""
     for unit, scale in SIZE_UNITS:
         if size >= scale:
             return f"{size / scale:.1f} {unit}"
@@ -146,13 +159,13 @@ class _ExportPage:
                 .props("use-chips")
                 .classes("w-full")
             )
-            self.feature_problem = ui.label(PICK_FEATURE).classes("text-xs text-negative -mt-1")
+            self.feature_problem = ui.label(CHOOSE_FEATURE).classes("text-xs text-negative -mt-1")
             self.picked_embeddings = (
                 ui.select(
                     self.embeddings,
                     value=[],
                     multiple=True,
-                    label="Embeddings (optional)",
+                    label="Embeddings",
                     on_change=self.new_embeddings,
                 )
                 .props("use-chips")
@@ -212,7 +225,7 @@ class _ExportPage:
         if problem is not None:
             return problem
         if not self.all_features.value and not self.chosen_features():
-            return PICK_FEATURE
+            return CHOOSE_FEATURE
         return self.count_problem
 
     def settings(self) -> dict[str, Any]:
@@ -406,6 +419,7 @@ class _ExportPage:
 
 @ui.page("/export")
 def export_page() -> None:
+    """Build the Export page (`/export`), or a card linking to the Run page without a cell table."""
     with page_frame("Export"):
         exp = STATE.experiment
         if exp is None:

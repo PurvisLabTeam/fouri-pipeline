@@ -22,7 +22,7 @@ SIZE = {
 }
 BATCH_SETUP = {"batch": "plate column", "keep": ["treatment"], "log_intensities": True}
 EMBEDDING_SETUP = {
-    "picked": ["nuc_area", "R0_pRB_nuc_mean"],
+    "chosen": ["nuc_area", "R0_pRB_nuc_mean"],
     "samples": [1, 3],
     "ranking_k": 10,
     "top_n": [2],

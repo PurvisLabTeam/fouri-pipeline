@@ -23,8 +23,10 @@ are the page's record of how the cut-offs were chosen; Build cell table ignores 
 `y` and `gates`, each gate a `class`, a `shape` and `points`, [x, y] pairs in the features' own values: two
 opposite corners for a `rectangle`, the outline (three or more) for a `freehand` (`x_log10` and `y_log10` are
 the page's record of whether each axis was drawn on log10, a value on such an axis saved as 10 to the value
-drawn; Build cell table ignores them). `fouri.labels.saved_labels` reads them the same way and refuses two
-labels with one column.
+drawn; Build cell table ignores them). A threshold and a gates rule alike may hold `cells_per_well`, the page's
+record of the cells per well its threshold or gates were drawn from, beside `set_on_samples`, `sds`, `x_log10` and
+`y_log10`; Build cell table ignores it, and the page opens a label without it at 2,000. `fouri.labels.saved_labels`
+reads them the same way and refuses two labels with one column.
 
 ## Build cell table
 
@@ -71,3 +73,10 @@ labels with one column.
   take the same `sds`), `features.threshold_labels(values, cutoffs, classes)` (the classes are the label's
   names; `fouri.labels` uses it) and `plots.plot_threshold_histogram` (plotly; the cut-off lines are its only
   shapes, so a page can make every shape draggable, and the Otsu–valley band is a trace).
+- The Labels page draws its threshold histogram and suggestions, and its gates scatter and guide lines, from
+  `fouri.features.stratified_rows(wells, shown, cap)`: every well with a shown cell (a cell shown with a finite
+  value of the feature, or drawable on both axes as set) gives the smaller of Cells per well (2,000 by default,
+  `DEFAULT_CELLS_PER_WELL`) and the smallest such well's count, drawn at random with seed 0 (`STRATA_SEED`), one
+  generator drawing the wells in plate order; a well with no shown cell is left out and named under the plot, and a
+  well of a sample not chosen is neither drawn nor named. The cells line says the count per well; the class shares
+  and counts still come from every shown cell.

@@ -1,3 +1,17 @@
+"""Choices, saved set-up, batch effect metrics, and saved correction for the Batch effects page.
+
+`batch_choices` and `keep_choices` list the columns offered as Batch and as Biology to keep.
+`saved_batch_setup` reads the saved set-up. `save_batch_setup` saves the set-up. The set-up is a
+dict under `app.batch_effects` in `experiment.json` with the keys `batch` (the batch, as a string:
+`plate row`, `plate column`, or an `.obs` column name), `keep` (the kept columns of `fouri.batch`,
+as a list of `.obs` column names), and `log_intensities` (whether the intensities are
+log-transformed before ComBat, as a boolean). `setup_words` and `batch_setup_line` describe a set-up
+in words. `live_numbers` computes the batch effect metrics on the current cells: the cells of
+`fouri.app.cells.load_cells` kept by `fouri.app.rules.kept_cells`. `saved_correction` reads the
+correction saved by `fouri.batch.correct_batches`. `matches` compares a saved correction with a
+set-up.
+"""
+
 from __future__ import annotations
 
 import copy
@@ -43,6 +57,8 @@ TEXT_KEYS = frozenset({"top", "features", "conditions", "batches"})
 
 @dataclass(frozen=True)
 class LiveNumbers:
+    """Batch effect metrics and spread of the conditions, computed on the current cells."""
+
     cells: int
     used: int
     problem: str | None
@@ -57,6 +73,8 @@ class LiveNumbers:
 
 @dataclass(frozen=True)
 class SavedCorrection:
+    """Batch correction record read from the `standard_adata.h5ad` file."""
+
     batch: str
     keep: list[str]
     log_transformed: list[str]
@@ -71,6 +89,7 @@ class SavedCorrection:
 
 
 def batch_choices(exp: Experiment) -> list[str]:
+    """List the Batch choices: `well`, `plate row`, `plate column`, then non-condition metadata."""
     conditions = set(exp.condition_columns)
     technical = [
         name
@@ -81,6 +100,7 @@ def batch_choices(exp: Experiment) -> list[str]:
 
 
 def keep_choices(exp: Experiment, batch: str) -> list[str]:
+    """List the condition columns offered as Biology to keep, except `sample_ID` and `batch`."""
     conditions = set(exp.condition_columns)
     return [
         name
@@ -101,6 +121,7 @@ _KEYS: dict[str, tuple[Callable[[Any], bool], str]] = {
 
 
 def saved_batch_setup(exp: Experiment) -> dict[str, Any] | None:
+    """Return `app.batch_effects`, raising `ValueError` if not valid, or None when not saved."""
     app = exp.config.get("app")
     if app is None:
         return None
@@ -120,15 +141,18 @@ def saved_batch_setup(exp: Experiment) -> dict[str, Any] | None:
 
 
 def save_batch_setup(exp: Experiment, setup: Mapping[str, Any]) -> Experiment:
+    """Save a set-up under `app.batch_effects`, raising `ValueError` if `app` is not a dict."""
     return save_app_value(exp, SETUP_KEY, copy.deepcopy(dict(setup)))
 
 
 def setup_words(batch: str, keep: Sequence[str], log_intensities: bool) -> str:
+    """Describe a set-up as a phrase (e.g., `by well on log intensities, keeping no column`)."""
     kept = ", ".join(keep) if keep else "no column"
     return f"by {batch}{' on log intensities' if log_intensities else ''}, keeping {kept}"
 
 
 def batch_setup_line(setup: Mapping[str, Any]) -> str:
+    """Describe a saved set-up as a sentence (e.g., `By plate row, keeping treatment.`)."""
     words = setup_words(setup["batch"], setup["keep"], setup["log_intensities"])
     return f"{words[:1].upper()}{words[1:]}."
 
@@ -143,6 +167,7 @@ def _zscored(table: pd.DataFrame) -> tuple[npt.NDArray[np.float64], list[str]]:
 
 
 def live_numbers(exp: Experiment, batch: str, keep: Sequence[str]) -> LiveNumbers:
+    """Compute a set-up's `LiveNumbers`, raising `ValueError` for a column the cells lack."""
     cells = load_cells(exp)
     kept, problem = kept_cells(cells, exp)
     table = cells.table if kept is None else cells.table.loc[kept]
@@ -161,6 +186,7 @@ def live_numbers(exp: Experiment, batch: str, keep: Sequence[str]) -> LiveNumber
         return LiveNumbers(len(table), used, problem, in_batches, why_not, pd.DataFrame(), [], [], None, blank_wells)
     values, features = _zscored(table[list(cells.features)])
     shares = condition_shares(conditions, batches)
+    groups = batch_groups(conditions, batches)
     return LiveNumbers(
         cells=len(table),
         used=used,
@@ -168,8 +194,8 @@ def live_numbers(exp: Experiment, batch: str, keep: Sequence[str]) -> LiveNumber
         conditions=in_batches,
         why_not=None,
         shares=shares,
-        uneven=uneven_conditions(shares),
-        groups=batch_groups(conditions, batches),
+        uneven=uneven_conditions(shares, groups),
+        groups=groups,
         metrics=batch_metrics(values, features, conditions, batches),
         blank_wells=blank_wells,
     )
@@ -215,6 +241,7 @@ def _uneven(value: Any) -> list[tuple[str, str, str]]:
 
 
 def saved_correction(exp: Experiment) -> SavedCorrection | None:
+    """Read `.uns["batch_effects"]` of the `standard_adata.h5ad` file, or None when absent."""
     path = adata_path(exp)
     if not path.exists():
         return None
@@ -246,6 +273,7 @@ def saved_correction(exp: Experiment) -> SavedCorrection | None:
 
 
 def matches(saved: SavedCorrection, setup: Mapping[str, Any]) -> bool:
+    """Return whether a saved correction has a set-up's `batch`, `keep`, and log transform."""
     return (
         saved.batch == setup["batch"]
         and saved.keep == list(setup["keep"])

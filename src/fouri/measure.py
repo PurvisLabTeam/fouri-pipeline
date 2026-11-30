@@ -72,7 +72,7 @@ def measure_wells(
     With `overwrite` False, a well with a cell data file and without a round table is refused,
     recorded as failed, and excluded from the work. The other wells are measured.
 
-    `Experiment.pick_wells` raises `ValueError` for a well not in `well_list`.
+    `Experiment.choose_wells` raises `ValueError` for a well not in `well_list`.
 
     Parameters
     ----------
@@ -115,7 +115,7 @@ def measure_wells(
     if edge_margin < 0:
         raise ValueError(f"Edge margin must be >= 0. Got {edge_margin}")
 
-    chosen = exp.pick_wells(wells)
+    chosen = exp.choose_wells(wells)
     worklist = []
     refused: list[Failed] = []
     for well in chosen:
@@ -127,7 +127,7 @@ def measure_wells(
     if not worklist:
         if refused:
             check_results(refused, unit="well")
-        say("Every well already has cell data, nothing to measure. To overwrite it from scratch, use overwrite=True")
+        say("Every well already has cell data. Run Measure cells with Overwrite on to measure the wells again.")
         return []
 
     refused_wells = {failure.item for failure in refused}

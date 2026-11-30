@@ -1,6 +1,8 @@
-"""Whether this PC has a GPU for Segment nuclei, and how many images it would segment.
+"""The CUDA GPU check and the count of images to segment, for Segment nuclei.
 
-The check runs in a program of its own, so the app never loads PyTorch.
+`check_gpu` returns the name of the CUDA GPU found by `fouri.segment.gpu_name` in a subprocess. The
+app process does not import PyTorch. `images_to_segment` returns the number of images Segment nuclei
+would segment.
 """
 
 from __future__ import annotations
@@ -28,7 +30,7 @@ def _no_window() -> dict[str, Any]:
 
 
 async def check_gpu(command: Sequence[str] | None = None) -> str | None:
-    """Run ``fouri.segment.gpu_name`` in its own program; return the GPU's name, or None."""
+    """Return the CUDA GPU's name found in a subprocess, or None for no GPU or a failed check."""
     argv = list(command) if command is not None else [sys.executable, "-c", GPU_PROGRAM]
     environment = {**os.environ, "PYTHONIOENCODING": "utf-8"}
     try:
@@ -56,7 +58,7 @@ async def check_gpu(command: Sequence[str] | None = None) -> str | None:
 
 
 def images_to_segment(exp: Experiment, wells: Sequence[str], *, overwrite: bool) -> int:
-    """Count the images Segment nuclei would segment in these wells."""
+    """Return the number of images Segment nuclei would segment, hand-edited rounds excluded."""
     if not wells:
         return 0
     status = step_status(exp, Step.SEGMENT, wells)

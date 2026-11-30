@@ -1,4 +1,13 @@
-"""The Explore page."""
+"""The Explore page: plots of the cells of the measured wells.
+
+The cells shown are the cells not covered by an artifact mask and kept by the switched-on filters
+(`fouri.app.rules.kept_cells`), or every cell with Show all cells. The cells shown are plotted as a
+histogram, a scatter plot, a density plot, a violin plot, or a well map (`fouri.app.figures.Kind`),
+with the settings chosen on the left of the page (`fouri.app.figures.explore_figure`). The controls
+shown depend on the kind of plot. The cells line under the plot gives the number of cells plotted
+and the cells left out, by reason (`fouri.app.figures.cells_line`). When the saved filters cannot
+be read or applied, the message refusing the filters is shown above the plot.
+"""
 
 from __future__ import annotations
 
@@ -33,7 +42,7 @@ from fouri.app.state import STATE
 from fouri.app.theme import on_white_panel, restyle
 from fouri.io import read_info_file
 
-GROUP, MARKER = "Group", "Marker"
+GROUP, MARKER = "Group", "Feature"
 NONE = "(none)"
 HIDE_OUTLIERS = "Hide outliers (outside 0.5\N{EN DASH}99.5 %)"
 NUCLEUS_TOTAL, NUCLEUS_MEAN = MEASURES["total_nuc_protein"], MEASURES["nuc_mean"]
@@ -130,7 +139,7 @@ def _feature_picker(menu: Menu, label: str, column: str, on_pick: Callable[[str]
     marker, measure = _place(menu, column)
     with ui.row().classes("w-full no-wrap gap-1") as row:
         marker_box = ui.select(list(menu), value=marker, label=label, with_input=True).classes("w-7/12")
-        measure_box = ui.select(list(menu[marker]), value=measure, label="measure").classes("w-5/12")
+        measure_box = ui.select(list(menu[marker]), value=measure, label="Measure").classes("w-5/12")
 
     async def new_marker(e: ValueChangeEventArguments[Any]) -> None:
         if not e.value:
@@ -209,13 +218,13 @@ def _explorer(cells: Cells, menu: Menu, kept: pd.Series | None, problem: str | N
             ui.label("Plot").classes(SECTION_TITLE)
             ui.radio([kind.value for kind in Kind], value=view.kind.value, on_change=on("kind", Kind)).props("dense")
 
-            _feature_picker(menu, "Marker (x)", view.x, pick_x)
-            y_row = _feature_picker(menu, "Marker (y)", view.y, pick_y)
+            _feature_picker(menu, "Feature (x)", view.x, pick_x)
+            y_row = _feature_picker(menu, "Feature (y)", view.y, pick_y)
 
             with ui.column().classes("w-full gap-2") as color_box:
                 ui.label("Color by").classes(f"{SECTION_TITLE} mt-2")
                 mode_toggle = ui.toggle([MARKER, GROUP], value=view.color_mode, on_change=on("color_mode"))
-                color_marker_row = _feature_picker(menu, "Marker", view.color_value, pick_color)
+                color_marker_row = _feature_picker(menu, "Feature", view.color_value, pick_color)
                 color_group_box = ui.select(
                     [NONE, *cells.groups],
                     value=view.color_group or NONE,
@@ -312,6 +321,7 @@ def _explorer(cells: Cells, menu: Menu, kept: pd.Series | None, problem: str | N
 
 @ui.page("/explore")
 def explore_page() -> None:
+    """Build the Explore page, or a notice when no experiment is open or no well measured."""
     with page_frame("Explore"):
         exp = STATE.experiment
         if exp is None:
