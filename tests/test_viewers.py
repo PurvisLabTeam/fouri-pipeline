@@ -1,10 +1,12 @@
 import functools
 import json
 from collections.abc import Callable, Iterator
+from pathlib import Path
 from typing import Any
 
 import napari
 import numpy as np
+import numpy.typing as npt
 import pytest
 from builders import aligned, converted, masked, segmented
 from napari.layers import Labels
@@ -14,6 +16,7 @@ from qtpy.QtWidgets import QApplication, QMessageBox
 from tifffile import imread
 
 from fouri import io
+from fouri.artifacts import excess_over_background, grow_artifacts
 from fouri.config import Experiment
 from fouri.viewers.alignment import NO_ALIGNMENT, SAVED_ALIGNMENT, AlignmentViewer
 from fouri.viewers.artifacts import ArtifactViewer
@@ -414,3 +417,125 @@ def test_a_round_switch_that_fails_keeps_the_old_round(
     editor._on_round_picked("R2")
 
     assert (editor.round_name, editor.round_index, editor.round_picker.value) == ("R1", 1, "R1")
+
+
+def _image_path(exp: Experiment, well: str, round_index: int, signal: str) -> Path:
+    table = io.read_round_table(exp, well)
+    row = table[(table["round_index"] == round_index) & (table["signal"] == signal)]
+    return Path(exp.output_images) / well / str(row["raw_file_name"].iloc[0])
+
+
+def _saved_masks(exp: Experiment, well: str, round_index: int) -> dict[str, npt.NDArray[Any]]:
+    with np.load(io.mask_path(exp, well, round_index)) as masks:
+        return {name: masks[name] for name in masks.files}
+
+
+def _saved_record(exp: Experiment, well: str, round_index: int) -> dict[str, Any]:
+    record: dict[str, Any] = json.loads(io.mask_record_path(exp, well, round_index).read_text(encoding="utf-8"))
+    return record
+
+
+def test_min_size_is_saved_with_the_round(experiment: Experiment, open_editor: Opener) -> None:
+    converted(experiment, "B02")
+    segmented(experiment, "B02")
+    masked(experiment, "B02", 0, {"pRB": OTHER_CELL, "RB": NEW_CELL}, edited=True)
+    masked(experiment, "B02", 1, {"cMyc": OTHER_CELL}, edited=True)
+    editor = open_editor(ArtifactViewer, experiment)
+
+    editor.min_size_slider.value = 40
+    QApplication.processEvents()
+
+    assert editor._unsaved_rounds() == ["R0"]
+    editor.save()
+    assert _saved_record(experiment, "B02", 0)["min_size"] == 40
+
+    reopened = open_editor(ArtifactViewer, experiment)
+    assert reopened.min_size_slider.value == 40
+    _paint(reopened.rounds["R0"].channels["DNA"].artifacts, NEW_CELL, 1)
+    reopened.save()
+
+    saved = _saved_masks(experiment, "B02", 0)
+    record = _saved_record(experiment, "B02", 0)
+    for signal in ("pRB", "RB"):
+        values = {
+            int(number): (entry["spread"], entry["pad"])
+            for number, entry in record["masks"][signal]["artifacts"].items()
+        }
+        excess, noise = excess_over_background(imread(_image_path(experiment, "B02", 0, signal)))
+        expected = grow_artifacts(saved[f"outlines_{signal}"], excess, noise, values, min_size=40)
+        np.testing.assert_array_equal(saved[f"final_{signal}"], expected)
+
+    reopened.round_picker.value = "R1"
+    assert reopened.min_size_slider.value == 25
+
+
+def test_a_saved_channel_keeps_its_own_masks(experiment: Experiment, open_editor: Opener) -> None:
+    converted(experiment, "B02")
+    segmented(experiment, "B02")
+    masked(experiment, "B02", 0, {"pRB": OTHER_CELL}, edited=True)
+    before = _saved_masks(experiment, "B02", 0)
+    editor = open_editor(ArtifactViewer, experiment)
+    _paint(editor.rounds["R0"].channels["DNA"].artifacts, NEW_CELL, 1)
+
+    editor.save()
+
+    saved = _saved_masks(experiment, "B02", 0)
+    for signal in ("pRB", "RB"):
+        for prefix in ("final_", "outlines_"):
+            np.testing.assert_array_equal(saved[f"{prefix}{signal}"], before[f"{prefix}{signal}"])
+    assert (saved["outlines_DNA"][NEW_CELL] == 1).all()
+    assert not saved["outlines_DNA"][OTHER_CELL].any()
+    assert not saved["final_DNA"][OTHER_CELL].any()
+
+
+def _whole_channel(editor: ArtifactViewer, exp: Experiment, signal: str) -> npt.NDArray[np.bool_]:
+    channel = editor.rounds["R0"].channels[signal]
+    data = np.asarray(channel.artifacts.data)
+    present = [int(number) for number in np.unique(data) if number != 0]
+    excess, noise = excess_over_background(imread(_image_path(exp, "B02", 0, signal)))
+    values = {number: channel.values[number] for number in present}
+    return grow_artifacts(data, excess, noise, values, min_size=editor.rounds["R0"].min_size)
+
+
+def _stroke_regions(layer: Labels, regions: list[tuple[slice, slice]], number: int) -> None:
+    painted = np.zeros(layer.data.shape, dtype=bool)
+    for region in regions:
+        painted[region] = True
+    with layer.block_history():
+        layer.data_setitem(np.nonzero(painted), number)
+    QApplication.processEvents()
+
+
+def test_partial_regrow_matches_the_full_one(experiment: Experiment, open_editor: Opener) -> None:
+    converted(experiment, "B02")
+    segmented(experiment, "B02")
+    editor = open_editor(ArtifactViewer, experiment)
+    layer = editor.rounds["R0"].channels["DNA"].artifacts
+
+    def stroke(regions: list[tuple[slice, slice]]) -> None:
+        _stroke_regions(layer, regions, int(np.asarray(layer.data).max()) + 1)
+
+    def select(row: int, col: int) -> None:
+        editor.select_artifact(int(layer.data[row, col]), add=False)
+
+    def spread_and_pad() -> None:
+        select(2, 2)
+        editor.spread_slider.value = 3
+        editor.select_artifact(0, add=False)
+        editor.pad_slider.value = 2
+
+    steps: list[Callable[[], None]] = [
+        lambda: stroke([(slice(0, 8), slice(0, 8))]),
+        lambda: stroke([(slice(30, 36), slice(30, 36))]),
+        lambda: stroke([(slice(48, 54), slice(2, 8))]),
+        lambda: stroke([(slice(7, 9), slice(7, 31)), (slice(7, 31), slice(29, 31))]),
+        lambda: _stroke_regions(layer, [(slice(15, 20), slice(29, 31))], 0),
+        editor.fit_to_signal,
+        spread_and_pad,
+        editor.undo,
+        lambda: stroke([(slice(40, 46), slice(40, 46))]),
+    ]
+    for step in steps:
+        step()
+        QApplication.processEvents()
+        np.testing.assert_array_equal(editor.finals["DNA"], _whole_channel(editor, experiment, "DNA"))
