@@ -17,10 +17,12 @@ shape of the round's images:
 
 The mask record holds `edited` and, under `masks`, a dict with `spread` and `pad` keys for each
 signal (`grow_artifacts`). `edited` is true for masks saved from the mask editor
-(`fouri.viewers.artifacts.ArtifactViewer`). The mask editor also saves the `spread` and `pad` of
+(`fouri.viewers.artifacts.ArtifactViewer`). The mask editor also saves `min_size`, the minimum
+artifact size in pixels of the round's final masks (25 when absent), and the `spread` and `pad` of
 each artifact under `artifacts`, keyed by artifact number:
 
     {"edited": true,
+     "min_size": 25,
      "masks": {"DNA": {"spread": 2, "pad": 5, "artifacts": {"1": {"spread": 3, "pad": 5}}}}}
 """
 
