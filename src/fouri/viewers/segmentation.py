@@ -2,14 +2,15 @@
 
 `SegmentationViewer` offers every round in the well's round table and opens on the anchor round.
 Each channel of the round shown is an image layer (e.g., `R2 DNA`), read from the converted TIFF
-files, under the round's masks drawn as outlines (`R2 masks`). Showing a round without a label file
-raises `FileNotFoundError`. In the pan and pick tools, a click selects a cell and a Shift+click adds
-or removes a cell. A drag pans. Escape or a click on the background clears the selection. Selected
-cells form one 8-connected group when every cell links to the first through selected cells touching
-at an edge or a corner. An edit, an undo, or a redo marks the round as edited. An edited round whose
-masks differ from the round's label file has unsaved edits. Save writes each label file through
-`fouri.io.write_tiff`, first keeping the original Cellpose label file (`fouri.segment`). When the
-write fails, an original Cellpose label file copied by the same Save is removed.
+files, under the round's masks drawn as outlines or as a fill, chosen in the `Masks` dropdown
+(`R2 masks`). Showing a round without a label file raises `FileNotFoundError`. In the pan and pick
+tools, a click selects a cell and a Shift+click adds or removes a cell. A drag pans. Escape or a
+click on the background clears the selection. Selected cells form one 8-connected group when every
+cell links to the first through selected cells touching at an edge or a corner. An edit, an undo, or
+a redo marks the round as edited. An edited round whose masks differ from the round's label file has
+unsaved edits. Save writes each label file through `fouri.io.write_tiff`, first keeping the original
+Cellpose label file (`fouri.segment`). When the write fails, an original Cellpose label file copied
+by the same Save is removed.
 """
 
 import shutil
@@ -20,7 +21,7 @@ from typing import Any
 import numpy as np
 import numpy.typing as npt
 import pandas as pd
-from magicgui.widgets import PushButton, Widget
+from magicgui.widgets import ComboBox, PushButton, Widget
 from napari.layers import Image, Labels
 from napari.utils.colormaps import CyclicLabelColormap
 from tifffile import imread
@@ -49,6 +50,12 @@ KEY_MERGE = "Shift+M"
 KEY_CLEAR = "Escape"
 KEY_REDO = "Ctrl+Shift+Z"
 
+IMAGE_COLORMAP = "gray"
+OUTLINES = "Outlines"
+FILL = "Fill"
+OUTLINE_WIDTH = 2
+MASKS_OPACITY = 0.7
+MASKS_FILL_OPACITY = 0.5
 CONTRAST_PERCENTILES = (1, 99.5)
 CONTRAST_SAMPLE_STEP = 8
 DRAG_PIXELS = 4
@@ -62,10 +69,12 @@ class SegmentationViewer(BaseViewer):
 
     channels: dict[str, Image]
     shown_signals: set[str]
+    colormaps: dict[str, str]
     masks: dict[str, Labels]
     changed: set[str]
     selection: list[int]
     highlight: Labels
+    masks_picker: ComboBox
 
     def _round_choices(self, round_table: pd.DataFrame) -> list[str]:
         choices = [
@@ -86,6 +95,7 @@ class SegmentationViewer(BaseViewer):
         self.masks = {}
         self.changed = set()
         self.shown_signals = set()
+        self.colormaps = {}
         self.selection = []
         self.highlight = self.viewer.add_labels(
             np.zeros((1, 1), dtype=np.uint8), name="selected cells", colormap=SELECTED_COLORS, opacity=0.5
@@ -97,6 +107,7 @@ class SegmentationViewer(BaseViewer):
 
         if self.channels:
             self.shown_signals = {signal for signal, layer in self.channels.items() if layer.visible}
+            self.colormaps |= _colormaps(self.channels)
         for layer in self.channels.values():
             self.viewer.layers.remove(layer)
 
@@ -124,7 +135,7 @@ class SegmentationViewer(BaseViewer):
                 )
             labels = imread(labels_path)
             layer = self.viewer.add_labels(labels, name=f"{round_name} masks", colormap=LABEL_COLORS)
-            layer.contour = 2
+            _show_as(layer, self.masks_picker.value, MASKS_OPACITY, MASKS_FILL_OPACITY)
             layer.events.paint.connect(lambda _event: self.changed.add(round_name))
             layer.events.paint.connect(lambda _event, layer=layer: self._show_selection(layer))
             layer.mouse_drag_callbacks.append(self._on_click)
@@ -139,6 +150,7 @@ class SegmentationViewer(BaseViewer):
         first_round = not self.channels
         if self.channels:
             self.shown_signals = {signal for signal, shown in self.channels.items() if shown.visible}
+            self.colormaps |= _colormaps(self.channels)
         self.shown_signals = self.shown_signals.intersection(channels) or {align_signal}
 
         for old in self.channels.values():
@@ -148,7 +160,7 @@ class SegmentationViewer(BaseViewer):
             channel = Image(
                 image,
                 name=f"{round_name} {signal}",
-                colormap="magma",
+                colormap=self.colormaps.get(signal, IMAGE_COLORMAP),
                 contrast_limits=_contrast_limits(image),
                 visible=signal in self.shown_signals,
             )
@@ -364,7 +376,13 @@ class SegmentationViewer(BaseViewer):
             button = PushButton(text=f"{text} ({key})")
             button.changed.connect(action)
             buttons.append(button)
-        return buttons
+        self.masks_picker = ComboBox(choices=[OUTLINES, FILL], value=OUTLINES, label="Masks")
+        self.masks_picker.changed.connect(self._show_masks_as)
+        return [*buttons, self.masks_picker]
+
+    def _show_masks_as(self, choice: str) -> None:
+        for layer in self.masks.values():
+            _show_as(layer, choice, MASKS_OPACITY, MASKS_FILL_OPACITY)
 
     def _extra_keys(self) -> dict[str, Callable[[], None]]:
         return {KEY_DELETE: self.delete_cells, KEY_NEW: self.new_cell, KEY_MERGE: self.merge_cells}
@@ -384,6 +402,16 @@ def _contrast_limits(image: npt.NDArray[Any]) -> tuple[float, float]:
     sample = image[::CONTRAST_SAMPLE_STEP, ::CONTRAST_SAMPLE_STEP]
     low, high = (float(value) for value in np.percentile(sample, CONTRAST_PERCENTILES))
     return low, max(high, low + 1)
+
+
+def _show_as(layer: Labels, choice: str, outline_opacity: float, fill_opacity: float) -> None:
+    fill = choice == FILL
+    layer.contour = 0 if fill else OUTLINE_WIDTH
+    layer.opacity = fill_opacity if fill else outline_opacity
+
+
+def _colormaps(images: dict[str, Image]) -> dict[str, str]:
+    return {signal: str(layer.colormap.name) for signal, layer in images.items()}
 
 
 def _cell_list(cells: list[int]) -> str:

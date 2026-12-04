@@ -22,8 +22,8 @@ from enum import StrEnum
 import napari
 import pandas as pd
 from magicgui.widgets import ComboBox, Container, Label, PushButton, Widget
-from qtpy.QtCore import QEvent, QObject, QTimer
-from qtpy.QtWidgets import QMessageBox
+from qtpy.QtCore import QEvent, QObject, Qt, QTimer
+from qtpy.QtWidgets import QMessageBox, QScrollArea
 
 from fouri.config import Experiment
 from fouri.io import read_round_table
@@ -82,8 +82,8 @@ class BaseViewer(abc.ABC):
         button_left = PushButton(text="◀")
         button_right = PushButton(text="▶")
 
-        button_up.changed.connect(lambda: self.step_round(-1))
-        button_down.changed.connect(lambda: self.step_round(1))
+        button_up.changed.connect(lambda: self._step_vertical(-1))
+        button_down.changed.connect(lambda: self._step_vertical(1))
         button_left.changed.connect(lambda: self.step_well(-1))
         button_right.changed.connect(lambda: self.step_well(1))
 
@@ -104,13 +104,9 @@ class BaseViewer(abc.ABC):
 
         save_undo = Container(widgets=[button_undo, button_save], layout="horizontal")
 
-        keys = KeyboardShortcuts
         shortcut_lines = [
             "Shortcuts",
-            f"{keys.ROUND_PREVIOUS} / {keys.ROUND_NEXT}: previous / next round",
-            f"{keys.ROUND_FIRST} / {keys.ROUND_LAST}: first / last round",
-            f"{keys.WELL_PREVIOUS} / {keys.WELL_NEXT}: previous / next well",
-            f"{keys.WELL_FIRST} / {keys.WELL_LAST}: first / last well",
+            *self._navigation_shortcuts(),
             "Scroll: zoom",
             "Space + drag: pan",
             *self._extra_shortcuts(),
@@ -118,10 +114,25 @@ class BaseViewer(abc.ABC):
         shortcut_help = Label(value="\n".join(shortcut_lines), label="")
 
         panel = Container(
-            widgets=[self.well_picker, self.round_picker, pad, *self._tool_widgets(), save_undo, shortcut_help],
+            widgets=[
+                self.well_picker,
+                self.round_picker,
+                *self._extra_pickers(),
+                pad,
+                *self._tool_widgets(),
+                save_undo,
+                shortcut_help,
+            ],
         )
         panel.min_width = 250
-        self.viewer.window.add_dock_widget(panel.native, area="right", name=self.title)
+        scroll = QScrollArea()
+        scroll.setWidget(panel.native)
+        scroll.setWidgetResizable(True)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        bar = scroll.verticalScrollBar()
+        bar_width = bar.sizeHint().width() if bar is not None else 0
+        scroll.setMinimumWidth(panel.native.minimumSizeHint().width() + bar_width)
+        self.viewer.window.add_dock_widget(scroll, area="right", name=self.title)
 
         self._close_guard = _CloseGuard(self)
         self.viewer.window._qt_window.installEventFilter(self._close_guard)
@@ -208,6 +219,21 @@ class BaseViewer(abc.ABC):
 
     def _start_round(self) -> str | None:
         return None
+
+    def _extra_pickers(self) -> list[Widget]:
+        return []
+
+    def _step_vertical(self, step: int) -> None:
+        self.step_round(step)
+
+    def _navigation_shortcuts(self) -> list[str]:
+        keys = KeyboardShortcuts
+        return [
+            f"{keys.ROUND_PREVIOUS} / {keys.ROUND_NEXT}: previous / next round",
+            f"{keys.ROUND_FIRST} / {keys.ROUND_LAST}: first / last round",
+            f"{keys.WELL_PREVIOUS} / {keys.WELL_NEXT}: previous / next well",
+            f"{keys.WELL_FIRST} / {keys.WELL_LAST}: first / last well",
+        ]
 
     def _extra_shortcuts(self) -> list[str]:
         return []
