@@ -26,12 +26,23 @@ CPU_NOTE = "segmentation on the CPU"
 
 
 @dataclass(frozen=True)
+class StepRow:
+    """A step of a run as listed under the run in the History page."""
+
+    name: str
+    result: Result
+    seconds: float | None
+    failed: list[str]
+    error: str
+
+
+@dataclass(frozen=True)
 class RunRow:
     """A run read from the run record, as listed on the History page."""
 
     run: str | None
     started: str
-    steps: list[str]
+    steps: list[StepRow]
     wells: list[str]
     result: Result
     seconds: float
@@ -159,15 +170,27 @@ def _wells(steps: list[_StepLines]) -> list[str]:
     return sorted(wells, key=plate_sort_key)
 
 
-def _result(run: str | None, steps: list[_StepLines], running: str | None) -> Result:
-    outcomes = [lines.ended.get("outcome") for lines in steps if lines.ended is not None]
-    if "failed" in outcomes:
-        return "failed"
-    if "stopped" in outcomes:
-        return "stopped"
-    if any(lines.ended is None for lines in steps):
-        return "running" if run is not None and run == running else "did not finish"
-    return "done"
+def _step_row(lines: _StepLines, run: str | None, running: str | None) -> StepRow:
+    name = STEP_NAMES[Step(lines.step)]
+    if lines.ended is None:
+        result: Result = "running" if run is not None and run == running else "did not finish"
+        return StepRow(name=name, result=result, seconds=None, failed=[], error="")
+    outcome = lines.ended.get("outcome")
+    listed = lines.ended.get("failed")
+    error = lines.ended.get("error")
+    return StepRow(
+        name=name,
+        result="failed" if outcome == "failed" else "stopped" if outcome == "stopped" else "done",
+        seconds=_seconds(lines.ended),
+        failed=[str(item) for item in listed] if isinstance(listed, list) else [],
+        error=error if isinstance(error, str) else "",
+    )
+
+
+def _result(steps: list[StepRow]) -> Result:
+    results = {step.result for step in steps}
+    order: tuple[Result, ...] = ("failed", "stopped", "running", "did not finish")
+    return next((result for result in order if result in results), "done")
 
 
 def _on_cpu(lines: _StepLines) -> bool:
@@ -239,17 +262,19 @@ def done_settings(exp: Experiment, step: Step) -> list[dict[str, Any]]:
 
 def read_runs(exp: Experiment, *, running: str | None = None) -> list[RunRow]:
     """Read the runs of the run record, newest first, `running` being the id of the run going."""
-    rows = [
-        RunRow(
-            run=run,
-            started=_start(steps),
-            steps=[STEP_NAMES[Step(lines.step)] for lines in steps],
-            wells=_wells(steps),
-            result=_result(run, steps, running),
-            seconds=round(sum((_seconds(lines.ended) for lines in steps if lines.ended is not None), 0.0), 1),
-            notes=_notes(steps),
+    rows = []
+    for run, steps in _group(_read_lines(exp)):
+        step_rows = [_step_row(lines, run, running) for lines in steps]
+        rows.append(
+            RunRow(
+                run=run,
+                started=_start(steps),
+                steps=step_rows,
+                wells=_wells(steps),
+                result=_result(step_rows),
+                seconds=round(sum((_seconds(lines.ended) for lines in steps if lines.ended is not None), 0.0), 1),
+                notes=_notes(steps),
+            )
         )
-        for run, steps in _group(_read_lines(exp))
-    ]
     order = sorted(range(len(rows)), key=lambda index: (rows[index].started, index), reverse=True)
     return [rows[index] for index in order]
