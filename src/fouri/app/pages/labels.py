@@ -17,7 +17,7 @@ import copy
 import itertools
 import re
 from collections import Counter
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import Awaitable, Callable, Collection, Mapping
 from dataclasses import asdict, dataclass
 from typing import Any
 
@@ -61,7 +61,7 @@ from fouri.features import (
 )
 from fouri.io import read_info_file
 from fouri.labels import LabelRule, label_cells, saved_labels
-from fouri.plots import plot_threshold_histogram
+from fouri.plots import BIN_COUNTS, DEFAULT_BINS, SUGGESTION_UIDS, plot_threshold_histogram
 
 LINE = (
     "Label columns made by a cut-off on one feature or by gates on two. "
@@ -82,6 +82,10 @@ USE_LABEL = "Add to cell table"
 SHOW_LINES = "Show suggestions"
 OTSU_GAP = "Otsu and valley"
 SUBTITLE_JOIN = " · "
+GAP_UID = "otsu-valley-gap"
+GAP_ENDS = frozenset({Threshold.OTSU, Threshold.VALLEY})
+SUGGESTION_METHODS = {uid: method for method, uid in SUGGESTION_UIDS.items()}
+HIDDEN = ("legendonly", False)
 RATIO = re.compile(r"\s*(\w+)\s*/\s*(\w+)\s*")
 RATIO_MARKERS = ("prb", "rb")
 NO_SAMPLE = "Choose at least one sample."
@@ -336,15 +340,31 @@ def _ratio_feature(exp: Experiment, cells: Cells) -> str | None:
 
 
 def _histogram(
-    values: npt.NDArray[np.float64], cutoffs: list[float], sds: float, title: str, lines: bool
+    values: npt.NDArray[np.float64], cutoffs: list[float], sds: float, title: str, lines: bool, bins: int
 ) -> tuple[go.Figure, int]:
-    fig = plot_threshold_histogram(values, cutoffs, sds=sds, title=title, x_title=title)
+    fig = plot_threshold_histogram(values, cutoffs, bins=bins, sds=sds, title=title, x_title=title)
+    fig.update_layout(legend_itemdoubleclick="toggle")
     if not lines:
         fig.data = tuple(trace for trace in fig.data if trace.type == "histogram")
-        subtitle = fig.layout.title.subtitle.text or ""
-        kept = [part for part in subtitle.split(SUBTITLE_JOIN) if not part.startswith(OTSU_GAP)]
-        fig.update_layout(title_subtitle_text=SUBTITLE_JOIN.join(kept))
+        fig.update_layout(title_subtitle_text=_without_gap(fig.layout.title.subtitle.text or ""))
     return fig, int(values.size - middle_values(values, sds).size)
+
+
+def _without_gap(subtitle: str) -> str:
+    return SUBTITLE_JOIN.join(part for part in subtitle.split(SUBTITLE_JOIN) if not part.startswith(OTSU_GAP))
+
+
+def _hide(fig: go.Figure, hidden: Collection[Threshold]) -> None:
+    hidden_uids = {SUGGESTION_UIDS[method] for method in hidden}
+    for trace in fig.data:
+        if trace.uid in hidden_uids:
+            trace.visible = "legendonly"
+    if not any(method in hidden for method in GAP_ENDS):
+        return
+    for trace in fig.data:
+        if trace.uid == GAP_UID:
+            trace.visible = False
+    fig.update_layout(title_subtitle_text=_without_gap(fig.layout.title.subtitle.text or ""))
 
 
 def _otsu(values: npt.NDArray[np.float64]) -> float | None:
@@ -385,6 +405,8 @@ class _LabelsPage:
         self.ticket = 0
         self.figure: go.Figure | None = None
         self.config: dict[str, Any] = HISTOGRAM_CONFIG
+        self.bins = DEFAULT_BINS
+        self.hidden: set[Threshold] = set()
         self.dark = STATE.dark
         self.swatches: list[tuple[dict[str, Any], ui.element]] = []
         self.set_shown()
@@ -425,6 +447,7 @@ class _LabelsPage:
                 self.lines_switch = ui.switch(SHOW_LINES, value=self.lines, on_change=self.set_lines)
                 self.plot = ui.plotly({"data": [], "layout": {}}).classes("w-full h-[78vh]")
                 self.plot.on("plotly_relayout", self.relayout)
+                self.plot.on("plotly_restyle", self.restyled)
                 self.message = ui.label().classes("text-sm muted")
                 with ui.row().classes("items-center gap-2"):
                     self.spinner = ui.spinner(size="sm")
@@ -914,7 +937,7 @@ class _LabelsPage:
         title = feature.title if feature is not None else _text(threshold.feature)
         try:
             fig, beyond = await run.io_bound(
-                _histogram, values, list(threshold.cutoffs), threshold.sds, title, self.lines
+                _histogram, values, list(threshold.cutoffs), threshold.sds, title, self.lines, self.bins
             )
         except (ValueError, np.linalg.LinAlgError) as error:
             return None, "", str(error), HISTOGRAM_CONFIG, _left_out(strata)
@@ -970,6 +993,8 @@ class _LabelsPage:
         if self.figure is None:
             return
         fig = go.Figure(self.figure)
+        if self.label.mode is LabelRule.THRESHOLD:
+            _hide(fig, self.hidden)
         restyle(fig, dark=STATE.dark)
         self.dark = STATE.dark
         self.plot.update_figure({**fig.to_plotly_json(), "config": self.config})
@@ -1160,6 +1185,8 @@ class _LabelsPage:
         moved = False
         for index in range(len(cutoffs)):
             value = _number(args.get(f"shapes[{index}].x0"))
+            if value is None:
+                value = _number(args.get(f"shapes[{index}].x1"))
             if value is not None:
                 cutoffs[index] = _rounded(value)
                 moved = True
@@ -1167,6 +1194,41 @@ class _LabelsPage:
             return
         threshold.cutoffs = sorted(cutoffs)
         await self.update()
+
+    async def restyled(self, e: GenericEventArguments) -> None:
+        args = e.args if isinstance(e.args, dict) else {}
+        update, indices = args.get("0"), _whole_numbers(args.get("1"))
+        if self.figure is None or self.label.mode is not LabelRule.THRESHOLD or not isinstance(update, dict):
+            return
+        visible = update.get("visible")
+        values = visible if isinstance(visible, list) else [visible]
+        if "visible" in update and values:
+            gap_hidden = bool(self.hidden & GAP_ENDS)
+            for n, index in enumerate(indices):
+                uid = self.figure.data[index].uid if 0 <= index < len(self.figure.data) else ""
+                method = SUGGESTION_METHODS.get(uid)
+                if method is None:
+                    continue
+                value = values[n % len(values)]
+                if value in HIDDEN:
+                    self.hidden.add(method)
+                elif value is True:
+                    self.hidden.discard(method)
+            if bool(self.hidden & GAP_ENDS) != gap_hidden:
+                fig = go.Figure(self.figure)
+                _hide(fig, self.hidden)
+                bands = [index for index, trace in enumerate(fig.data) if trace.uid == GAP_UID]
+                if bands:
+                    self.plot.run_plot_method("restyle", {"visible": fig.data[bands[0]].visible is not False}, bands)
+                self.plot.run_plot_method("relayout", {"title.subtitle.text": fig.layout.title.subtitle.text or ""})
+        given = update.get("xbins.size")
+        size = _number(given[0] if isinstance(given, list) and len(given) == 1 else given)
+        if size is not None and self.figure.layout.sliders:
+            steps = self.figure.layout.sliders[0].steps
+            nearest = min(range(len(steps)), key=lambda step: abs(steps[step].args[0]["xbins.size"] - size))
+            self.bins = BIN_COUNTS[nearest]
+            self.figure.data[0].xbins.size = steps[nearest].args[0]["xbins.size"]
+            self.figure.layout.sliders[0].active = nearest
 
     async def drawn(self, args: dict[str, Any]) -> None:
         gates = self.label.gates
