@@ -73,6 +73,18 @@ reads them the same way and refuses two labels with one column.
   take the same `sds`), `features.threshold_labels(values, cutoffs, classes)` (the classes are the label's
   names; `fouri.labels` uses it) and `plots.plot_threshold_histogram` (plotly; the cut-off lines are its only
   shapes, so a page can make every shape draggable, and the Otsu–valley band is a trace).
+- `plot_threshold_histogram` draws `bins` bars across the opening x range, `bins` one of `BIN_COUNTS` (16, 32,
+  64, 128, 256, 512 and 1,024), `DEFAULT_BINS` (256) by default; any other value is refused with `ValueError`
+  before the values are read. A slider under the x axis title holds a step per count of `BIN_COUNTS`, labeled
+  with the count and opening on the step of `bins` (readout `Bins: 256`); each step restyles, in the browser,
+  only the histogram trace's `xbins.size`, to the opening range's width over the count. The suggested
+  cut-offs are computed on fixed bins (`_OTSU_BINS`, 1,024) and the kernel density estimate, never on `bins`,
+  so the suggestion lines, the band and the subtitle stay as drawn at every step. Each trace has a uid of ASCII
+  letters, digits and hyphens alone: `cells` for the histogram, `otsu-valley-gap` for the band, and each
+  suggestion trace the method's entry in `SUGGESTION_UIDS` (`otsu`, `otsu-2-cut`, `valley`). On each redraw
+  plotly.js 4.1's `Plots.cleanPlot` joins the uid of each trace leaving the figure into the CSS selector `.cb`
+  followed by the uid; a uid making no valid selector (a comma, a colon) raises `SyntaxError` and leaves the plot
+  half redrawn until the page is reloaded.
 - The Labels page draws its threshold histogram and suggestions, and its gates scatter and guide lines, from
   `fouri.features.stratified_rows(wells, shown, cap)`: every well with a shown cell (a cell shown with a finite
   value of the feature, or drawable on both axes as set) gives the smaller of Cells per well (2,000 by default,
@@ -80,3 +92,26 @@ reads them the same way and refuses two labels with one column.
   generator drawing the wells in plate order; a well with no shown cell is left out and named under the plot, and a
   well of a sample not chosen is neither drawn nor named. The cells line says the count per well; the class shares
   and counts still come from every shown cell.
+- The Labels page moves a cut line along x only, whether the line or either end was dragged: the relayout's
+  `shapes[i].x0`, or `shapes[i].x1` when the relayout has no `x0` for that index (a drag of the top end), gives
+  the new cut-off, and the redraw stands the line vertical at the plot's full height; until the release plotly
+  draws the line where the mouse moves it. A relayout giving neither for any index (a zoom) changes no cut-off.
+- The Labels page reads `plotly_restyle` on the threshold histogram. A slider step's `xbins.size` sets the page's
+  bin count to the count of the slider step whose size is nearest, and the stored figure's bar width and slider
+  position to that step. A legend click's `visible` adds each suggestion clicked, mapped back from the trace's uid
+  through `SUGGESTION_UIDS`, to the page's hidden suggestions (`legendonly` or false) or removes it (true), a list
+  of values applied to the trace indices in turn, cycling; the band's and the histogram's indices are passed over.
+  The bin count and the hidden suggestions are kept while the page is open, across cut-line moves, features, labels
+  and the color mode, and every histogram drawn takes the bin count as `bins` and the hidden suggestions as
+  `legendonly`; the page opened again draws 256 bars with every suggestion shown. While Otsu or Valley is hidden,
+  the band is hidden and the subtitle's part `Otsu and valley … apart` is left out; a click that hides or shows the
+  band sends only the band's visibility and the subtitle, through `run_plot_method`'s `restyle` and `relayout`, the
+  zoom kept and the figure not recomputed. The histogram's legend does not isolate: `legend.itemdoubleclick` is
+  `toggle`, so a double-click toggles that entry alone, reported as a single click is. A chosen cut-off hidden
+  through the cut-off's legend entry is not kept: plotly reports that click as `plotly_update`, which NiceGUI 4.0.0
+  does not forward, and the next redraw shows the line again.
+- The gates scatter (`fouri.app.gate_figures.gate_figure`) gives each trace a uid of ASCII letters, digits and
+  hyphens alone: `class-` followed by the hex of the class name's UTF-8 bytes for each class (`class-4731` for
+  `G1`), `no-class` for the cells in no gate, `guide-x` and `guide-y` for the Otsu lines. The layout's `uirevision`
+  (`x|y|log_x|log_y`) keeps each legend choice by trace uid across redraws on the same axes: a class or guide line
+  hidden stays hidden when a gate is added, renamed or deleted, and a renamed class is shown again.
