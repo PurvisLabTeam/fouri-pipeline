@@ -24,6 +24,11 @@ SUGGESTION_STYLES: dict[Threshold, tuple[str, str]] = {
     Threshold.OTSU_2CUT: ("#1D4ED8", "dashdot"),  # blue
     Threshold.VALLEY: ("#E11D48", "dot"),  # rose
 }
+SUGGESTION_UIDS: dict[Threshold, str] = {
+    Threshold.OTSU: "otsu",
+    Threshold.OTSU_2CUT: "otsu-2-cut",
+    Threshold.VALLEY: "valley",
+}
 CHOSEN_COLOR = "#DC2626"  # the cut-offs actually used: red, solid
 BAND_COLOR = "rgba(29, 27, 44, 0.07)"  # between Otsu and the valley, a faint tint over the bars
 # one color per group (treatment, sample, label ...) in an embedding, in turn: the app's colors
@@ -31,12 +36,15 @@ GROUP_COLORS = ["#7C3AED", "#0F9E8E", "#DB2777", "#2563EB", "#D97706", "#059669"
 VALUE_SCALE = "Viridis"  # cells colored by a number
 NO_VALUE_COLOR = "#C9C6D6"
 
+BIN_COUNTS = (16, 32, 64, 128, 256, 512, 1024)
+DEFAULT_BINS = 256
+
 
 def plot_threshold_histogram(
     values: npt.ArrayLike,
     cutoffs: Sequence[float],
     *,
-    bins: int = 256,
+    bins: int = DEFAULT_BINS,
     title: str | None = None,
     x_title: str = "pRB / RB",
     sds: float = DEFAULT_SDS,
@@ -60,7 +68,7 @@ def plot_threshold_histogram(
         The feature's value for each cell (e.g., pRB/RB ratios).
     cutoffs : Sequence[float]
         The chosen cut-offs, in the feature's units. Empty for no chosen cut-off.
-    bins : int, default=256
+    bins : int, default=DEFAULT_BINS
         The number of bars across the initial `x` range.
     title : str | None, default=None
         The figure title. None or an empty string falls back to the number of cells with a value
@@ -77,17 +85,22 @@ def plot_threshold_histogram(
         The histogram. Each suggestion method is a line trace with a single legend entry. When both
         the Otsu and valley cut-offs exist, the band between the two cut-offs is a filled trace
         without a legend entry. Each chosen cut-off is an editable line shape with a legend entry.
-        The chosen cut-offs are the figure's only shapes.
+        The chosen cut-offs are the figure's only shapes. A slider under the `x` axis title has one
+        step per count in `BIN_COUNTS`. Each step sets the bar width (`xbins.size`) of the histogram
+        trace to the width of the initial `x` range divided by the step's count. The slider does not
+        change the suggested cut-offs.
 
     Raises
     ------
     ValueError
-        If `values` does not contain any non-NaN value.
+        If `bins` is not one of `BIN_COUNTS` or `values` does not contain any non-NaN value.
 
     Notes
     -----
     Infinite values are not excluded. An infinite value raises `IndexError`.
     """
+    if bins not in BIN_COUNTS:
+        raise ValueError(f"bins must be one of (16, 32, 64, 128, 256, 512, or 1,024). Got {bins}.")
     values = np.asarray(values, dtype=np.float64)
     values = values[~np.isnan(values)]
     if values.size == 0:
@@ -107,6 +120,7 @@ def plot_threshold_histogram(
             marker_color=BAR_COLOR,  # simple_white outlines each bar in white
             showlegend=False,
             name="Cells",
+            uid="cells",
         )
     )
 
@@ -126,12 +140,17 @@ def plot_threshold_histogram(
                 hoverinfo="skip",
                 showlegend=False,
                 name="Otsu-valley gap",
+                uid="otsu-valley-gap",
             )
         )
 
     for thresh, cuts in suggestions.items():
         color, dash = SUGGESTION_STYLES[thresh]
-        fig.add_trace(_suggestion_lines(cuts, f"{thresh} ({_as_text(cuts)})", color=color, dash=dash))
+        fig.add_trace(
+            _suggestion_lines(
+                cuts, f"{thresh} ({_as_text(cuts)})", color=color, dash=dash, uid=SUGGESTION_UIDS[thresh]
+            )
+        )
 
     # one shape per chosen cut-off, so each can be dragged on its own where the figure is a web page
     for cut in cutoffs:
@@ -150,6 +169,18 @@ def plot_threshold_histogram(
             showlegend=True,
         )
 
+    slider = {
+        "active": BIN_COUNTS.index(bins),
+        "currentvalue": {"prefix": "Bins: "},
+        "y": 0,
+        "yanchor": "top",
+        "pad": {"t": 60},
+        "steps": [
+            {"label": f"{nbins:,}", "method": "restyle", "args": [{"xbins.size": (high - low) / nbins}, [0]]}
+            for nbins in BIN_COUNTS
+        ],
+    }
+
     fig.update_layout(
         template="simple_white",
         font_family=FONT,
@@ -158,6 +189,7 @@ def plot_threshold_histogram(
         title_subtitle_text=_subtitle(values, shown, suggestions, low, high, sds),
         # hidden axis from 0 at the bottom of the plot to 1 at the top, for the suggestion lines
         yaxis2={"overlaying": "y", "range": [0, 1], "visible": False, "fixedrange": True},
+        sliders=[slider],
     )
     fig.update_xaxes(range=[low, high], title_text=x_title)
     fig.update_yaxes(title_text="Cells")
@@ -335,7 +367,7 @@ def _embedding_title(method: str, dims: int, record: Mapping[str, Any]) -> str:
     return " · ".join(parts)
 
 
-def _suggestion_lines(xs: Sequence[float], name: str, *, color: str, dash: str) -> go.Scatter:
+def _suggestion_lines(xs: Sequence[float], name: str, *, color: str, dash: str, uid: str) -> go.Scatter:
     """One trace drawing a full-height line at each x, on the hidden 0-to-1 axis.
 
     A trace rather than shapes: its legend entry shows the line's dash pattern, and hides
@@ -354,6 +386,7 @@ def _suggestion_lines(xs: Sequence[float], name: str, *, color: str, dash: str) 
         line={"color": color, "dash": dash, "width": 2},
         name=name,
         hoverinfo="skip",
+        uid=uid,
     )
 
 

@@ -23,6 +23,9 @@ from fouri.app.gates import RECTANGLE, _numbers, plotted
 from fouri.plots import FONT, GROUP_COLORS
 
 NO_CLASS = "no class"
+CLASS_UID = "class-{hex}"
+NO_CLASS_UID = "no-class"
+GUIDE_X_UID, GUIDE_Y_UID = "guide-x", "guide-y"
 NO_CLASS_COLOR = "#A8A3BC"
 GUIDE_COLOR = "#6C6885"
 NEW_SHAPE_COLOR = "#6D28D9"
@@ -98,6 +101,7 @@ def _add_guides(fig: go.Figure, guides: tuple[float, float]) -> None:
             mode="lines",
             line={"color": GUIDE_COLOR, "dash": "dash", "width": 2},
             name=f"Otsu on x ({gx:.3g})",
+            uid=GUIDE_X_UID,
             hoverinfo="skip",
         )
     )
@@ -109,6 +113,7 @@ def _add_guides(fig: go.Figure, guides: tuple[float, float]) -> None:
             mode="lines",
             line={"color": GUIDE_COLOR, "dash": "dot", "width": 2},
             name=f"Otsu on y ({gy:.3g})",
+            uid=GUIDE_Y_UID,
             hoverinfo="skip",
         )
     )
@@ -145,9 +150,12 @@ def gate_figure(
     names = [str(name) for name in classes.categories]
 
     fig = go.Figure()
-    traces = [(name, class_color(index), rows[codes == index]) for index, name in enumerate(names)]
-    traces.append((NO_CLASS, NO_CLASS_COLOR, rows[codes < 0]))
-    for name, color, class_rows in traces:
+    traces = [
+        (name, CLASS_UID.format(hex=name.encode().hex()), class_color(index), rows[codes == index])
+        for index, name in enumerate(names)
+    ]
+    traces.append((NO_CLASS, NO_CLASS_UID, NO_CLASS_COLOR, rows[codes < 0]))
+    for name, uid, color, class_rows in traces:
         if name == NO_CLASS and class_rows.size == 0:
             continue
         fig.add_trace(
@@ -156,6 +164,7 @@ def gate_figure(
                 y=y[class_rows],
                 mode="markers",
                 name=name,
+                uid=uid,
                 marker={"size": POINT_SIZE, "color": color, "opacity": POINT_OPACITY},
             )
         )
