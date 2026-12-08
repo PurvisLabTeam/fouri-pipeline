@@ -72,6 +72,13 @@ green from 80 %. `[tool.coverage.run]` in `pyproject.toml` names `fouri` as the 
 the app's pages, the napari editors, the app's support and figure modules and `plots.py`; code run in a spawned worker
 or in a step started as a separate program counts as not covered.
 
+`.github/workflows/rerun.yml`, the workflow `Re-run jobs with no runner`, starts on Ubuntu when a Checks run ends in
+failure on its first or second attempt. When every job of that attempt that did not pass carries GitHub's annotation
+`The job was not acquired by Runner of type hosted even after multiple attempts` (no runner assigned within GitHub's
+15 minutes, most often on macOS), the workflow re-runs the run's failed jobs with `gh run rerun --failed`; when any of
+those jobs ran and failed, no job is re-run. A third attempt is started only by hand. GitHub starts a `workflow_run`
+workflow only from the copy on `main`: a change to `rerun.yml` takes effect once merged.
+
 `.pre-commit-config.yaml` defines two git hooks, installed by `uv run pre-commit install` once per clone; a lab
 member's clone, never set up with that command, has no hooks. Before each commit, `ruff check --fix` and then
 `ruff format` run on the staged Python files under `src/` and `tests/`, `mypy`, given no file names, runs when a
