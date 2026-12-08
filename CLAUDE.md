@@ -373,9 +373,9 @@ does, the embedding keys (`run_key`) and the `app.embedding` format are in `.cla
 
 ## Writing for this repo
 
-- `README.md` is written for lab members and `CONTRIBUTING.md` for developers; a change that alters what either file
-  states updates that file in the same commit. A tutorial with screenshots, the step-by-step guide, comes in a later
-  release.
+- `README.md` and the tutorial, the pages under `docs/` (the index `docs/README.md` and seven numbered pages, their
+  screenshots in `docs/images/`), are written for lab members, and `CONTRIBUTING.md` for developers; a change that
+  alters what `README.md`, `CONTRIBUTING.md` or a tutorial page states updates that file in the same commit.
 - `main` is protected: each change is a short branch off `main` (`feat/…`, `fix/…`, `chore/…`, `docs/…`,
   `refactor/…`), merged by a pull request with a merge commit once the three Checks jobs pass; squash and rebase
   merges are off, and the head branch is deleted on merge.

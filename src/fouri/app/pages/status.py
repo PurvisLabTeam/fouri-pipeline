@@ -30,7 +30,7 @@ STATE_ICONS = {
 COUNTS_LINE = (
     "Each count is the rounds completed out of the rounds listed in info_exp.csv. "
     "The Align rounds count excludes the anchor round. "
-    "After a correction in Review, rerun Measure cells for that well with Overwrite on."
+    "After a correction in Review in napari, rerun Measure cells for that well with Overwrite on."
 )
 
 PerWell = dict[Step, dict[str, WellStatus]]

@@ -91,8 +91,8 @@ Read with the root `CLAUDE.md` when a file under `src/fouri/viewers/` is read.
   more than 7 − spread noise widths above the local background (`artifacts.excess_over_background`,
   `artifacts.grow_artifacts`; 0 grows no region) and Pad (0–20 px) dilates the grown artifact; both set the selected
   artifacts, or with none selected every artifact of the round shown in every channel, leaving each channel's own
-  spread and pad as its `.json` has them. Each artifact keeps its own spread and pad. Minimum mark size (0–200 px)
-  excludes smaller painted artifacts from the final mask; each round keeps its own, saved in the `.json` as `min_size`
+  spread and pad as its `.json` has them. Each artifact keeps its own spread and pad. Smallest artifact kept (px),
+  from 0 to 200, excludes smaller painted artifacts from the final mask; each round keeps its own, saved in the `.json` as `min_size`
   beside `edited` and read when the round opens (25 when absent, as in a `.json` written by Find artifacts); the slider
   shows the round shown's, and a change regrows the round shown and marks it unsaved (`_unsaved_rounds` compares the
   size with the saved one); a `min_size` other than a whole number from 0 to 200 refuses the round as an unreadable
@@ -118,8 +118,8 @@ Read with the root `CLAUDE.md` when a file under `src/fouri/viewers/` is read.
   of another shape, or with an unreadable `.json`, is refused and never written over. The panel is docked as its Qt
   widget (`panel.native`) inside a `QScrollArea`, scrolling when the window is shorter than the panel, so each editor's
   window fits a 1,080 px screen: napari resets a docked magicgui panel's dropdowns whenever a layer is added, removed
-  or renamed, which would empty the round list. The hand alignment no longer uses Affinder, whose 0.5.0 calls
-  `viewer._canvas_size`, removed in napari 0.9.
+  or renamed, which would empty the round list. The alignment editor, its window titled `Manual alignment`, no
+  longer uses Affinder, whose 0.5.0 calls `viewer._canvas_size`, removed in napari 0.9.
 - `python -m fouri.viewers alignment --config <experiment.json> --well B02 [--round R2]` opens one viewer as
   its own program (the names are `EDITORS` in `viewers/__main__.py`: `alignment`, `segmentation` and `artifacts`) and waits until its window closes, as the
   app's Review page will start it: exit code 0 when the window is closed, 2 for an unknown editor or a well not

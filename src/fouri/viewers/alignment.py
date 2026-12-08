@@ -44,7 +44,7 @@ KEY_FIT = "Shift+F"
 class AlignmentViewer(BaseViewer):
     """A napari editor for aligning each round of a well onto the anchor round by clicked cells."""
 
-    title = "Hand alignment"
+    title = "Manual alignment"
     asks_on_round_switch = True
 
     anchor_layer: Image
