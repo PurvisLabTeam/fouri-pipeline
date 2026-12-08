@@ -226,7 +226,7 @@ class SegmentationViewer(BaseViewer):
             lines.append(
                 f"Saved {self.well}'s segmentation masks for {saved}. Run Measure cells on {self.well} with Overwrite "
                 f"on to use {anchor[0]}'s. {', '.join(others)}'s are used only when Align rounds runs again with "
-                "Overwrite on; that run also replaces hand alignments."
+                "Overwrite on; that run also replaces manual alignments."
             )
         elif anchor:
             lines.append(
@@ -236,7 +236,7 @@ class SegmentationViewer(BaseViewer):
         else:
             lines.append(
                 f"Saved {self.well}'s segmentation masks for {saved}. These masks are used only when Align rounds "
-                "runs again with Overwrite on; that run also replaces hand alignments."
+                "runs again with Overwrite on; that run also replaces manual alignments."
             )
         self.prompt(" ".join(lines))
 
