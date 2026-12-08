@@ -89,7 +89,7 @@ NO_SUBSAMPLE = (
 NO_SAMPLE_IDS = "The wells in experiment.json have no sample IDs. Set sample IDs on the Experiment page."
 CHOOSE_FEATURE = "Choose at least one feature."
 CHOOSE_SAMPLE = "Choose at least one sample."
-NONE_TICKED = "No embeddings ticked."
+NONE_TICKED = "No embeddings checked."
 CANT_READ = "The saved set-up can't be read: {reason} Save to replace it."
 RANKING_FAILED = "Can't rank the features: {error}"
 K_TITLE = "Neighbors (k) for the ranking"
@@ -511,7 +511,7 @@ class _SetupTab:
                         .props("flat dense")
                         .classes("w-full")
                     )
-                ui.label("Embeddings to compute (untick to skip)").classes(f"{SECTION_TITLE} mt-4")
+                ui.label("Embeddings to compute (uncheck to skip)").classes(f"{SECTION_TITLE} mt-4")
                 self.runs_table = (
                     ui.table(
                         columns=RUN_COLUMNS,

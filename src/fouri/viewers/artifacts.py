@@ -262,7 +262,7 @@ class ArtifactViewer(BaseViewer):
             max=MIN_SIZE_RANGE[1],
             step=1,
             tracking=False,
-            label="Minimum mark size (px)",
+            label="Smallest artifact kept (px)",
         )
         self.spread_slider.changed.connect(self.set_spread)
         self.pad_slider.changed.connect(self.set_pad)
