@@ -52,6 +52,8 @@ uv run pytest -m "not gpu" -n 0 --tb=short
 
 `uv sync --locked` fails when `uv.lock` does not match `pyproject.toml`. `ruff format --check` reports each unformatted file without changing the files. The test command includes the slow tests and runs the tests serially; the `gpu` tests do not run in CI.
 
+`.github/workflows/rerun.yml` (the workflow `Re-run jobs with no runner`) runs after a Checks run fails on its first or second attempt. When none of the jobs that did not pass was assigned a runner (each such job's annotation reads `The job was not acquired by Runner of type hosted even after multiple attempts`, most often on macOS), the workflow re-runs the failed jobs. A job that ran and failed is not re-run. A third attempt is started by hand, from the run's page on GitHub or with `gh run rerun <run id> --failed`.
+
 On Ubuntu the test command also measures the statement coverage of `fouri` (pytest-cov, `--cov=fouri`). The coverage table is printed in the log and appended to the job summary, and the XML report is uploaded to Codecov. No minimum coverage is set. `.github/codecov.yml` sets the color range of the Codecov badge: red below 60 %, green from 80 %. The same table is printed locally by:
 
 ```bash
