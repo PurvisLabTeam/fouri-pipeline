@@ -2,7 +2,7 @@
 
 [![Checks](https://github.com/PurvisLabTeam/fouri-pipeline/actions/workflows/checks.yml/badge.svg?branch=main)](https://github.com/PurvisLabTeam/fouri-pipeline/actions/workflows/checks.yml) [![codecov](https://codecov.io/gh/PurvisLabTeam/fouri-pipeline/branch/main/graph/badge.svg)](https://codecov.io/gh/PurvisLabTeam/fouri-pipeline)
 
-`fouri-pipeline` is the Purvis lab's image-analysis pipeline for iterative indirect immunofluorescence imaging (4i). The pipeline converts the stitched ND2 images to per-cell feature tables, an AnnData file and PHATE and UMAP embeddings. Every step can be started via a GUI app or a CLI command, and each step runs as a separate program.
+`fouri-pipeline` is the Purvis lab's image-analysis pipeline for iterative indirect immunofluorescence imaging (4i). The pipeline converts the stitched ND2 images to per-cell feature tables, an AnnData file and PHATE and UMAP embeddings. Every step can be started via a GUI app or a [CLI command](docs/7-command-line.md), and each step runs as a separate program.
 
 ## Requirements
 
@@ -107,6 +107,8 @@ The pages in the app's navigation follow the order of an experiment:
 8. **Export**: write the included cells to an AnnData file (`.h5ad`) or a CSV.
 
 On **Models**, Fine-tune trains a copy of Cellpose-SAM on the regions corrected in the Segmentation editor, for use under Segment nuclei's Model setting. **History** lists every run of the experiment.
+
+The step-by-step tutorial is in [docs/README.md](docs/README.md): one page per stage of an experiment, from New experiment to Export.
 
 ## Running a step again
 

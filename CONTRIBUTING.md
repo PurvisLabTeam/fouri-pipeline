@@ -1,6 +1,6 @@
 # Contributing
 
-This guide covers the development setup, code checks, CLI usage, and package layout for `fouri`, the Python package behind the 4i Pipeline.
+This guide covers the development setup, code checks, and package layout for `fouri`, the Python package behind the 4i Pipeline.
 
 ## Development set-up
 
@@ -75,52 +75,7 @@ Coverage counts only the code run by the test process: code run in a worker proc
 
 ## Command line
 
-Each step runs as a separate program, as the app starts each step:
-
-```bash
-uv run python -m fouri.run --help
-uv run python -m fouri.run measure --config experiment.json --wells B02 --settings '{"overwrite": true}'
-uv run python -m fouri.run measure --config experiment.json --wells B02 --settings-file measure.yaml ring_width=8
-```
-
-| Name        | Step               |
-|-------------|--------------------|
-| `convert`   | Convert images     |
-| `segment`   | Segment nuclei     |
-| `align`     | Align rounds       |
-| `artifacts` | Find artifacts     |
-| `measure`   | Measure cells      |
-| `table`     | Build cell table   |
-| `batch`     | Batch effects      |
-| `embedding` | Embedding          |
-| `export`    | Export             |
-| `finetune`  | Fine-tune Cellpose |
-
-- `--config` is the experiment's `experiment.json`.
-- `--wells` lists the wells of a per-well step; every well is processed when the option is omitted.
-- `--settings` takes the step's settings as a JSON object, and `--settings-file` as a YAML or JSON file; giving both results in an error.
-- Each `key=value` argument replaces one setting, the value read as YAML (`8`, `true`, `[B02, B09]`).
-- A setting absent from the step's settings, a missing required setting, or a value of the wrong type result in an error before the step starts.
-
-The exit code is 0 for a successful completion of a step, 1 for a failure, 3 for a manually stopped step and 2 for an invalid argument. Each run adds a started line and an ended line, with the settings used, to `run_record.jsonl` in the results directory.
-
-`reconvert` lists the wells whose converted rounds changed in `info_exp.csv`, each with the changed rounds and the outputs deleted by a reconversion:
-
-```bash
-uv run python -m fouri.run reconvert --config experiment.json --wells B02 --dry-run
-uv run python -m fouri.run reconvert --config experiment.json --wells B02 --force
-```
-
-`--dry-run` lists and exits with code 0. `--force` deletes the outputs listed, runs Convert images on those wells, recorded in the run record, and exits with the step's code. With neither option the command lists and exits with code 2, without deleting any files. With no changed well the command exits with code 0 and runs no step.
-
-Each napari editor (`segmentation`, `alignment` or `artifacts`) also opens as a separate program:
-
-```bash
-uv run python -m fouri.viewers --help
-uv run python -m fouri.viewers alignment --config experiment.json --well B02 --round R2
-```
-
-`--round` is optional. The exit code is 0 once the window is closed, 2 for an unknown editor or a well absent from the experiment, and 1 when the editor cannot be opened (no `experiment.json`, or a well whose files cannot be loaded).
+The steps and the napari editors run from a command line as given in the tutorial's [command-line page](docs/7-command-line.md).
 
 ## The package
 

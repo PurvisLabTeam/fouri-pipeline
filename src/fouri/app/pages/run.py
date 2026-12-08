@@ -78,7 +78,7 @@ LABELS_UNREADABLE = "The saved labels can't be read. Fix them on the Labels & ga
 NO_CELL_TABLE = "Run Build cell table first."
 DEFAULT_EMBEDDING_SETUP = "No set-up saved: the default set-up is used (every feature, every sample)."
 EMBEDDING_UNREADABLE = "The embedding set-up can't be read. Save it again on the Embedding page."
-ALL_SKIPPED = "Every embedding set up is skipped. Tick some on the Embedding page."
+ALL_SKIPPED = "Every embedding set up is skipped. Check some on the Embedding page."
 NO_BATCH_SETUP = "Set up batch correction on the Batch effects page first."
 BATCH_UNREADABLE = "The Batch effects set-up can't be read. Save it again on the Batch effects page."
 WEEKDAYS = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")  # not %a, which follows the PC's language
@@ -456,7 +456,7 @@ def _content(exp: Experiment) -> None:
             return
         chosen = [step for step in RUN_PAGE_STEPS if ticked[step] and _tickable(step)]
         if not chosen:
-            ui.notify("Tick at least one step.", type="warning")
+            ui.notify("Check at least one step.", type="warning")
             return
         chosen_wells = [well for well, on in well_choices.items() if on]
         if not chosen_wells and any(step in PER_WELL_STEPS for step in chosen):
