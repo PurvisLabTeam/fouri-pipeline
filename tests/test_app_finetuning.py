@@ -4,7 +4,7 @@ from pathlib import Path, PureWindowsPath
 import pytest
 
 from fouri import models
-from fouri.app.finetuning import delete_model
+from fouri.models import delete_model
 
 KEPT = "20261117T204206"
 PARTIAL = "20261118T101500.partial"

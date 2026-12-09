@@ -1,8 +1,9 @@
 """The Embedding page: the embeddings of the subsample and the embedding set-up.
 
 The view tab plots an embedding of the `standard_adata_sub.h5ad` file, with the cells colored by a
-marker or a group, and lists the embedding's record. A note above the embedding states when the
-subsample was drawn from an earlier cell table. The set-up tab sets the features, samples,
+marker or a group, and lists the embedding's record, the chosen features and the features used
+each shown as a count that opens to one line per feature. A note above the embedding states when
+the subsample was drawn from an earlier cell table. The set-up tab sets the features, samples,
 `ranking_k`, `top_n`, and runs of the embedding set-up, ranks the chosen features on the subsample
 (`fouri.embedding.rank_features`), estimates the run time of the ticked runs, and saves the set-up
 under `app.embedding` (`fouri.embedding_setup`). With no set-up saved, the set-up tab opens on the
@@ -58,6 +59,8 @@ from fouri.status import Step
 
 MARKER, GROUP = "Marker", "Group"
 SECTION_TITLE = "text-sm font-medium"
+EXPANSION_PROPS = 'dense dense-toggle header-class="p-0 min-h-0"'
+EXPANSION_CONTENT = " ".join(f"[&_.nicegui-expansion-content]:{rule}" for rule in ("px-0", "py-1", "gap-1"))
 AXIS_NAMES = ("Axis 1", "Axis 2", "Axis 3")
 SLIDER_STEP = 0.1
 CUBE = (1.0, 1.0, 1.0)
@@ -170,7 +173,9 @@ def _view_tab(adata: ad.AnnData, exp: Experiment) -> None:
     groups = add_groups(obs, exp)
     adata.obs = obs
     info = read_info_file(exp)
-    menu = marker_menu(describe(list(adata.var_names), info), info)
+    described = describe(list(adata.var_names), info)
+    menu = marker_menu(described, info)
+    titles = {column: feature.title for column, feature in described.items()}
     first_marker = next(iter(menu))
     view = _View(
         key=keys[0],
@@ -240,10 +245,16 @@ def _view_tab(adata: ad.AnnData, exp: Experiment) -> None:
     def show_record() -> None:
         record_box.clear()
         with record_box:
-            for label, value in record_rows(adata, view.key):
+            for label, value in record_rows(adata, view.key, titles):
                 with ui.row().classes("w-full no-wrap gap-2 text-sm"):
                     ui.label(label).classes("muted w-28 shrink-0")
-                    ui.label(value).classes("min-w-0 break-words whitespace-pre-line")
+                    if isinstance(value, list):
+                        count = f"{len(value)} feature{'' if len(value) == 1 else 's'}"
+                        with ui.expansion(count).props(EXPANSION_PROPS).classes(f"min-w-0 grow {EXPANSION_CONTENT}"):
+                            for line in value:
+                                ui.label(line).classes("break-words")
+                    else:
+                        ui.label(value).classes("min-w-0 break-words whitespace-pre-line")
 
     def draw() -> None:
         color = menu[view.marker][view.measure] if view.mode == MARKER else view.group

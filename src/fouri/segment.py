@@ -41,7 +41,7 @@ def gpu_name() -> str | None:
 
 def segment_wells(
     exp: Experiment,
-    diameter: float = 30,
+    diameter: float = 30.0,
     flow_threshold: float = 0.4,
     cellprob_threshold: float = 0.0,
     min_size: int = 15,
@@ -77,7 +77,7 @@ def segment_wells(
     ----------
     exp : Experiment
         The Experiment that holds the wells.
-    diameter : float, default=30
+    diameter : float, default=30.0
         The expected nucleus diameter in pixels. Cellpose rescales each image by 30 / `diameter`.
     flow_threshold : float, default=0.4
         The flow error threshold. Cellpose keeps masks with a flow error below the threshold.

@@ -8,6 +8,11 @@ The 4i pipeline converts the stitched ND2 images of a 4i experiment to measureme
 4. [Correct batch effects](4-batch-effects.md): what batch correction does, the variance explained by batch and the batch classifier before and after ComBat, and the Batch effects step.
 5. [Embed the cells](5-embedding.md): the Embedding set-up and the feature ranking, the Embedding step, and the view of each embedding.
 6. [Export the cells and read the history](6-export-and-history.md): the Export page and the History page.
-7. [Run the steps from a command line](7-command-line.md): a step with its settings, the reconversion of changed wells, a napari editor.
+7. [Run the steps from a command line](7-command-line.md): a new experiment, a step with its settings, the reconversion of changed wells, the status of each well, the fine-tuned models, a napari editor.
+
+## Reference
+
+- [The experiment file](reference/experiment-file.md): every key of `experiment.json`, and the format of the saved filters, labels, embedding set-up and batch set-up.
+- [Step settings](reference/step-settings.md): each step's settings at the command line and in the app, with the default, the values taken and the effect.
 
 The install and update steps are in the repository's [README](../README.md#install).

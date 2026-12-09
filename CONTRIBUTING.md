@@ -20,12 +20,14 @@ uv run ruff check src tests
 uv run ruff format src tests
 uv run mypy
 uvx pydoclint@0.12.0 src/fouri
+uv run python -m fouri.step_settings --check
 uv run pytest -m 'not slow and not gpu'
 ```
 
 - **ruff** lints (`check`) and formats (`format`) `src` and `tests` with the rule families in `pyproject.toml` (read more about rule families in [Ruff's Rule Docs](https://docs.astral.sh/ruff/rules/)).
 - **mypy** checks `src/fouri` in strict mode. Calls into library functions without type information carry `# type: ignore[no-untyped-call]` comments. The libraries without type information are listed in the override in `pyproject.toml`.
 - **pydoclint** checks each numpy-style docstring of `src/fouri` against the signature. Public modules, classes, and functions in `src/fouri` have numpy-style docstrings. One-line docstrings are accepted, and docstrings with a `Parameters` section must list every parameter with the type of the annotation. pydoclint runs through `uvx` in a separate environment, outside the project's environment: pydoclint's dependency `docstring-parser-fork` and the `docstring-parser` package required by napari's `magicgui` install the same `docstring_parser` module.
+- **step_settings** compares `docs/reference/step-settings.md` with the page `uv run python -m fouri.step_settings` writes from the step functions' signatures and the entries of `SETTING_DOCS` in `src/fouri/step_settings.py`. `--check` exits 1, writing no file, when the page differs or a step function's parameter has no entry. After adding or changing a step function's parameter or an entry, run `uv run python -m fouri.step_settings` and commit the page; the page is never edited by hand.
 - **pytest** runs the tests in parallel (pytest-xdist) and prints no traceback by default; `--tb=short` prints one. The marker `slow` is set on tests that import torch, Cellpose, PHATE or UMAP (`uv run pytest -m slow`), and `gpu` for tests that require a CUDA GPU. `uv run pytest -n 0` runs the tests serially, as in CI.
 
 ## Hooks
@@ -47,10 +49,11 @@ uv run ruff check src tests
 uv run ruff format --check src tests
 uv run mypy
 uvx pydoclint@0.12.0 src/fouri
+uv run python -m fouri.step_settings --check
 uv run pytest -m "not gpu" -n 0 --tb=short
 ```
 
-`uv sync --locked` fails when `uv.lock` does not match `pyproject.toml`. `ruff format --check` reports each unformatted file without changing the files. The test command includes the slow tests and runs the tests serially; the `gpu` tests do not run in CI.
+`uv sync --locked` fails when `uv.lock` does not match `pyproject.toml`. The step settings check runs on Ubuntu only and fails the job when `docs/reference/step-settings.md` is not the page the generator writes. `ruff format --check` reports each unformatted file without changing the files. The test command includes the slow tests and runs the tests serially; the `gpu` tests do not run in CI.
 
 `.github/workflows/rerun.yml` (the workflow `Re-run jobs with no runner`) runs after a Checks run fails on its first or second attempt. When none of the jobs that did not pass was assigned a runner (each such job's annotation reads `The job was not acquired by Runner of type hosted even after multiple attempts`, most often on macOS), the workflow re-runs the failed jobs. A job that ran and failed is not re-run. A third attempt is started by hand, from the run's page on GitHub or with `gh run rerun <run id> --failed`.
 
@@ -94,6 +97,7 @@ The steps and the napari editors run from a command line as given in the tutoria
 | `src/fouri/export.py`                                       | Export                                                |
 | `src/fouri/finetune.py`, `models.py`                        | Fine-tune Cellpose and the kept models                |
 | `src/fouri/run.py`, `status.py`                             | the command line and the state of each step           |
+| `src/fouri/step_settings.py`                                | each step's settings: the Run page's tooltips, a step's `--help` and `docs/reference/step-settings.md` |
 | `src/fouri/config.py`, `io.py`, `metadata.py`               | `experiment.json`, file names and file access, well metadata |
 | `src/fouri/report.py`, `parallel.py`, `plots.py`, `stats.py` | messages and progress bars, worker processes, figures, statistics |
 | `src/fouri/app/`                                            | the NiceGUI app, one module per page in `app/pages/`  |

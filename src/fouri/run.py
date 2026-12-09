@@ -6,21 +6,28 @@ runs a step as a separate program. `check_settings` checks a step's settings aga
 of the step function. `build_cell_table` is the Build cell table step. `make_embeddings` is the
 Embedding step. `reconvert` lists or reconverts the wells whose rounds changed in `info_exp.csv`.
 `new_experiment` writes a new experiment's `experiment.json` and, when missing, `info_exp.csv`.
+`print_status` reports the state of each step for each well and for the experiment. `manage_models`
+lists or deletes the kept fine-tuned Cellpose models.
 
 Notes
 -----
-The command line names a step (a `fouri.status.Step` value), `new`, or `reconvert`. A step's
-settings are given as a JSON object (`--settings`) or as a YAML or JSON file (`--settings-file`).
-Each `key=value` argument replaces one setting:
+The command line names a step (a `fouri.status.Step` value), `new`, `reconvert`, `status`, or
+`models`. A step's settings are given as a JSON object (`--settings`) or as a YAML or JSON file
+(`--settings-file`). Each `key=value` argument replaces one setting:
 
     python -m fouri.run measure --config experiment.json --wells B02 C02 \
         --settings '{"overwrite": true}' --progress measure.jsonl --run 20261109T173005
     python -m fouri.run measure --config experiment.json --settings-file measure.yaml ring_width=8
     python -m fouri.run reconvert --config experiment.json --wells B02 --dry-run
     python -m fouri.run new --config results --data nd2 --metadata well_metadata.csv
+    python -m fouri.run status --config experiment.json --wells B02
+    python -m fouri.run models --delete 20261117T204206
+
+A step's name followed by `--help` prints the step's settings after the usual help.
 
 The exit code is 0 for done, 1 for failed, 2 for a refused argument, and 3 for stopped. `reconvert`
-also exits with 2 after listing the changed wells without `--dry-run` or `--force`.
+also exits with 2 after listing the changed wells without `--dry-run` or `--force`. `status` exits
+with 2 when the files cannot be read, and `models` with 1 when a deletion fails.
 
 The run record (`fouri.io.run_record_path`) has one JSON object per line. `run_step` appends a
 `started` line before the step function is called and an `ended` line after the step ends:
@@ -83,10 +90,20 @@ from fouri.experiment_setup import (
 )
 from fouri.io import adata_path, adata_sub_path, run_record_path, write_info_file
 from fouri.metadata import check_metadata, config_to_table, plate_sort_key, read_metadata_table, table_to_config
+from fouri.models import delete_model, kept_models, shown_name
 from fouri.parallel import error_in_words
 from fouri.preprocess import changed_wells
 from fouri.report import say
-from fouri.status import WELL_STEPS, Step, measured_wells
+from fouri.status import (
+    PER_WELL_STEPS,
+    WELL_STEPS,
+    State,
+    Step,
+    WellStatus,
+    experiment_status,
+    measured_wells,
+    step_status,
+)
 
 STEP_NAMES = {
     Step.CONVERT: "Convert images",
@@ -266,6 +283,117 @@ def new_experiment(config: str | Path, *, data: str = "", info_file: str = "", m
             f"Wrote {exp.info_file} with {_count(len(rounds), 'round')} from the ND2 files. "
             "Type the antibody in each channel, then run Convert images."
         )
+    return 0
+
+
+def _state_text(status: WellStatus) -> str:
+    if status.state is State.PARTIAL:
+        return f"{status.state.value} {status.done}/{status.total}"
+    return status.state.value
+
+
+def print_status(config: str | Path, wells: Sequence[str] | None = None) -> int:
+    """Report the state of each chosen well in each per-well step and of each experiment-wide step.
+
+    Loads the experiment from `config` without reporting the experiment's details. Reports the
+    experiment key and the number of wells shown, then a table with a row per chosen well and a
+    column per step in `fouri.status.PER_WELL_STEPS`. Each cell holds the state given by
+    `fouri.status.step_status`, with the rounds done of the total for a `PARTIAL` state. The reason
+    for each `BLOCKED` state is reported on a line under the table, then the state of Build cell
+    table, Batch effects, and Embedding given by `fouri.status.experiment_status`, with the note
+    when not empty. The experiment's directory name replaces an empty experiment key.
+
+    An `OSError`, `ValueError`, or `KeyError` raised in reading the experiment, `info_exp.csv`, or
+    an output file, or for a well not in `well_list`, is reported with the reason.
+
+    Parameters
+    ----------
+    config : str | Path
+        The path to the `experiment.json` file or to the experiment directory holding it.
+    wells : Sequence[str] | None, default=None
+        The wells to show. None for every well in `well_list`.
+
+    Returns
+    -------
+    int
+        The exit code: 0 when the status is reported, 2 when the files cannot be read.
+
+    Notes
+    -----
+    No line is added to the run record.
+    """
+    try:
+        exp = load_config(Path(config), announce=False)
+        per_well = {step: step_status(exp, step, wells) for step in PER_WELL_STEPS}
+        whole = experiment_status(exp)
+    except (OSError, ValueError, KeyError) as error:
+        say(f"Can't show the status: {_reason(error)}")
+        return 2
+
+    shown = list(per_well[PER_WELL_STEPS[0]])
+    rows = [["Well", *(STEP_NAMES[step] for step in PER_WELL_STEPS)]]
+    rows += [[well, *(_state_text(per_well[step][well]) for step in PER_WELL_STEPS)] for well in shown]
+    widths = [max(len(row[column]) for row in rows) for column in range(len(rows[0]))]
+    say(f"{exp.key or exp.config_path.parent.name}: {_count(len(shown), 'well')}")
+    for row in rows:
+        say("  ".join(cell.ljust(width) for cell, width in zip(row, widths, strict=True)).rstrip())
+    for well in shown:
+        for step in PER_WELL_STEPS:
+            status = per_well[step][well]
+            if status.state is State.BLOCKED:
+                say(f"{well}, {STEP_NAMES[step]}: {status.note}.")
+    for step, output in whole.items():
+        say(f"{STEP_NAMES[step]}: {output.state.value}" + (f", {output.note}" if output.note else ""))
+    return 0
+
+
+def manage_models(delete: str | None = None) -> int:
+    """List the kept fine-tuned Cellpose models, or delete one kept model.
+
+    Without `delete`, reports each readable kept model on a separate line, newest first
+    (`fouri.models.kept_models`), as the display name (`fouri.models.shown_name`) followed by the
+    directory name in brackets. Reports that no model is kept when no kept model is readable, then
+    the directory names of the unreadable kept models when any exist.
+
+    With `delete`, deletes the kept model through `fouri.models.delete_model`, without a
+    confirmation. A name refused by `delete_model` is reported with the refusal. Any other `OSError`
+    raised during the deletion is reported with the reason.
+
+    Parameters
+    ----------
+    delete : str | None, default=None
+        The directory name of the kept model to delete (e.g., `20261117T204206`). None lists the
+        kept models.
+
+    Returns
+    -------
+    int
+        The exit code: 0 when the models are listed or the model is deleted, 2 for a name refused by
+        `delete_model`, and 1 for a failed deletion.
+
+    Notes
+    -----
+    No line is added to the run record.
+    """
+    if delete is not None:
+        try:
+            delete_model(delete)
+        except FileNotFoundError as error:
+            say(str(error))
+            return 2
+        except OSError as error:
+            say(f"Not deleted: {_reason(error)}")
+            return 1
+        say(f"Deleted {delete}.")
+        return 0
+
+    models, skipped = kept_models()
+    if not models:
+        say("No fine-tuned model kept.")
+    for model in models:
+        say(f"{shown_name(model)} ({model.name})")
+    if skipped:
+        say(f"Not readable, left out: {', '.join(skipped)}")
     return 0
 
 
@@ -806,7 +934,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     With `new` as the first argument, parses `--config`, `--data`, `--info`, and `--metadata`, then
     returns the exit code of `new_experiment`. With `reconvert` as the first argument, parses
     `--config`, `--wells`, and at most one of `--dry-run` and `--force`, then returns the exit code
-    of `reconvert`.
+    of `reconvert`. With `status` as the first argument, parses `--config` and `--wells`, then
+    returns the exit code of `print_status`. With `models` as the first argument, parses
+    `--delete`, then returns the exit code of `manage_models`.
 
     Otherwise parses a step name (a `fouri.status.Step` value), `--config`, `--wells`, `--settings`
     (a JSON object), `--settings-file` (a YAML or JSON file), `--progress`, `--run`, and `key=value`
@@ -814,7 +944,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     of `--settings` or `--settings-file`. Each override replaces one setting with the value read as
     YAML (e.g., `ring_width=8`, `overwrite=true`, `wells=[B02, B09]`). With `--progress`, messages
     and bars are written to the progress file (`fouri.report.report_to`). The step runs through
-    `run_step`.
+    `run_step`. With `-h` or `--help` and a step name, the help ends with the step's settings
+    (`fouri.step_settings.settings_help`).
 
     argparse exits with code 2 for an unknown step, an unknown option, a missing `--config`, or
     both `--dry-run` and `--force`.
@@ -827,8 +958,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     Returns
     -------
     int
-        The exit code of `new_experiment` or `reconvert`, or the exit code of the step's outcome
-        (`EXIT_CODES`).
+        The exit code of `new_experiment`, `reconvert`, `print_status`, or `manage_models`, or the
+        exit code of the step's outcome (`EXIT_CODES`).
 
     Raises
     ------
@@ -883,7 +1014,43 @@ def main(argv: Sequence[str] | None = None) -> int:
             reconvert_args.config, reconvert_args.wells, dry_run=reconvert_args.dry_run, force=reconvert_args.force
         )
 
-    parser = argparse.ArgumentParser(prog="python -m fouri.run", description="Run one 4i pipeline step.")
+    if argv and argv[0] == "status":
+        status_parser = argparse.ArgumentParser(
+            prog="python -m fouri.run status",
+            description=(
+                "Print each well's state in each step and the states of the experiment's outputs, "
+                "as the Status page shows them."
+            ),
+        )
+        status_parser.add_argument("--config", required=True, help="the experiment's experiment.json")
+        status_parser.add_argument("--wells", nargs="*", help="wells to show; every well if left out")
+        status_args = status_parser.parse_args(argv[1:])
+        return print_status(status_args.config, status_args.wells)
+
+    if argv and argv[0] == "models":
+        models_parser = argparse.ArgumentParser(
+            prog="python -m fouri.run models",
+            description="List the kept fine-tuned Cellpose models, or delete one.",
+        )
+        models_parser.add_argument(
+            "--delete", default=None, help="the directory name of the model to delete, in brackets in the list"
+        )
+        models_args = models_parser.parse_args(argv[1:])
+        return manage_models(models_args.delete)
+
+    epilog = None
+    if "-h" in argv or "--help" in argv:
+        named = next((arg for arg in argv if arg in {s.value for s in Step}), None)
+        if named is not None:
+            from fouri.step_settings import settings_help
+
+            epilog = settings_help(Step(named))
+    parser = argparse.ArgumentParser(
+        prog="python -m fouri.run",
+        description="Run one 4i pipeline step.",
+        epilog=epilog,
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
     parser.add_argument("step", choices=[s.value for s in Step])
     parser.add_argument(
         "overrides",
