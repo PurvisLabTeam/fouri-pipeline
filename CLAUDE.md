@@ -41,6 +41,8 @@ uv run python -m fouri.run measure --config experiment.json --wells B02 --settin
 # list the outputs of the wells whose rounds changed in info_exp.csv; --force deletes them and converts the wells again
 uv run python -m fouri.run reconvert --config experiment.json --wells B02 --dry-run
 uv run python -m fouri.run reconvert --config experiment.json --wells B02 --force
+# start an experiment as New experiment does: experiment.json and, when missing, info_exp.csv from the ND2 files
+uv run python -m fouri.run new --config ~/data/new_exp --data ~/data/4i_baseline/data --metadata well_metadata.csv
 ```
 
 `--settings` takes a step's settings as a JSON object and `--settings-file` as a YAML or JSON file; giving both is
@@ -59,6 +61,19 @@ setting defaulting to `None`, or with no default, takes any value.
 outputs a reconversion deletes. `--dry-run` exits 0; with neither option the command deletes no file and exits 2;
 `--force` runs Convert images through `run_step` with `reconvert_changed` true on those wells, so the run record holds
 the run, and exits with the step's code.
+
+`new` (`fouri.run.new_experiment`) takes `--config` (the results directory, or its experiment.json; the directory may
+not exist), `--data` and `--info`, read as the New experiment dialog's boxes (empty for the results directory's own
+`data` and `info_exp.csv`, a relative path read against the results directory), and an optional `--metadata` CSV. It
+refuses, with exit code 2 and before writing any file, what `fouri.experiment_setup.new_config` refuses, a metadata
+CSV that cannot be read (`Can't import: <reason>`), one Import CSV refuses (`experiment_setup.import_refusal`: a
+column named as one the cell pages use, a sample ID other than a whole number above 0) and one `check_metadata` finds
+an error in, and a failed read of the ND2 files or a failed write (`Not created: <reason>`). `--metadata` replaces the
+CSV's columns for the wells it lists, as Import CSV does (`experiment_setup.imported_rows`), every other well with ND2
+files kept at `sample_ID` 1, and the sample IDs are filled by `fill_sample_ids` against the new config's conditions,
+all blank (`conditions_in`); `check_metadata`'s errors and warnings are printed one per line. It then creates the
+directory, writes experiment.json with `save_config` and, when no file exists at `exp.info_file`, `info_exp.csv`
+from `rounds_from_nd2`, prints a line per file written and exits 0. It writes no run record line.
 
 `.github/workflows/checks.yml`, the workflow `Checks`, runs on every pull request and every push to `main`, on Ubuntu,
 Windows and macOS with `fail-fast` off and uv's cache off: `uv sync --locked`, `uv run ruff check src tests`,
@@ -161,7 +176,9 @@ exists.
 
 File names live in `fouri/io.py` (`round_table_path`, `tmat_path`, `cell_data_path`, `label_paths`,
 `label_path`, `original_label_path`, `mask_path`, `mask_paths`, `mask_record_path`, `fullest_df_path`, `adata_path`, `adata_sub_path`, `run_record_path`, `export_path`), with the functions that read and write those
-files.
+files. `io.write_info_file(exp, table)` is the one writer of an input file: it writes `info_exp.csv` at
+`exp.info_file` through `io.atomic_write`, the first column headed `round_name` and no index, after copying a file
+already there to its own name with `.bak` added (`info_exp.csv.bak`).
 
 The round table is only read through `fouri.io.read_round_table`, from `round_table_{well}.csv` alone; a well without
 one raises `FileNotFoundError` (`Could not find the round table for well B02. Run Convert images on it.`). The
@@ -192,7 +209,9 @@ a file of another name passed over), and Convert images' message says it was con
 (`fouri.preprocess.changed_wells`: a `ChangedWell` per changed well, with its changed rounds, its hand-edited rounds
 and the outputs that exist among its round table, `df_{well}.pkl`, images directory, labels directory with the
 Cellpose originals, transforms (`.npy` and `.pkl`), masks directory and cell data). A round whose mask record cannot be
-read counts as hand-edited, so one such record never stops the check. Convert images refuses each changed well alone, Overwrite on or off,
+read counts as hand-edited, so one such record never stops the check. `changed_wells` given `info`, a rounds table in
+the layout `read_info_file` returns, compares it in place of `info_exp.csv` by row position, so the Experiment page's
+rounds table shows a question before a Save that would change converted rounds. Convert images refuses each changed well alone, Overwrite on or off,
 unless its `reconvert_changed` setting is true, which deletes those outputs, naming them, and converts the well again.
 The Run page shows a question first (`src/fouri/app/CLAUDE.md`); `reconvert` does the same on the command line.
 
@@ -270,7 +289,13 @@ separator, a name ending in `.partial`, or a directory without `model.json`; Del
 - `info_exp.csv`: one row per round; the first column is the round name (`R0`, `R1`, …), read as
   `round_name` whatever its header (`myRound` in existing files); every other column is an ND2 optical
   configuration name and its cell is the signal (antibody) in that round, empty if unused. Every channel
-  in an ND2 file needs a column. Convert images finds the round folder in `data/` by the substring
+  in an ND2 file needs a column. The rounds are read only from `info_exp.csv`, written by hand or by the Experiment
+  page's rounds table (`src/fouri/app/CLAUDE.md`) through `io.write_info_file`. New experiment and
+  `python -m fouri.run new` write it, when no file exists at its path, from
+  `fouri.experiment_setup.rounds_from_nd2(data_dir)`: one round per directory whose name holds `Round_<name>_`, in
+  natural order of the names (`R2` before `R10`); the channels of the first ND2 file (by name) of each round as
+  columns, in the order first met; `DNA` under a channel whose name holds `DAPI`, regardless of case; every other cell
+  empty; a round directory with no ND2 file a row of empty cells. Convert images finds the round folder in `data/` by the substring
   `Round_{round_name}_` and the file by `Well{well}_` and the `.nd2` suffix. A round whose name matches two round
   directories, or two ND2 files of the well, is refused, naming both.
 - Convert images' `align_signal` setting (default `"DNA"`) marks each round's alignment channel as
@@ -310,7 +335,7 @@ separator, a name ending in `.partial`, or a directory without `model.json`; Del
 ## Metadata and Build cell table
 
 - New experiment gives every well `sample_ID` 1; the Save of the Experiment page's wells card splits an ID held by
-  wells of two or more conditions and fills the wells with none (`wells.fill_sample_ids`, in
+  wells of two or more conditions and fills the wells with none (`experiment_setup.fill_sample_ids`, in
   `src/fouri/app/CLAUDE.md`).
 - `features.build_fullest_df(exp, wells)` joins the CSV of each well given, in the order given (via
   `io.cell_data_path`) with its `well_metadata`; `treatment_time` is

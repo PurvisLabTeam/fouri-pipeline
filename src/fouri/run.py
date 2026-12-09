@@ -5,17 +5,19 @@ the current process and appends the run to the run record. `command` builds the 
 runs a step as a separate program. `check_settings` checks a step's settings against the parameters
 of the step function. `build_cell_table` is the Build cell table step. `make_embeddings` is the
 Embedding step. `reconvert` lists or reconverts the wells whose rounds changed in `info_exp.csv`.
+`new_experiment` writes a new experiment's `experiment.json` and, when missing, `info_exp.csv`.
 
 Notes
 -----
-The command line names a step (a `fouri.status.Step` value) or `reconvert`. A step's settings are
-given as a JSON object (`--settings`) or as a YAML or JSON file (`--settings-file`). Each
-`key=value` argument replaces one setting:
+The command line names a step (a `fouri.status.Step` value), `new`, or `reconvert`. A step's
+settings are given as a JSON object (`--settings`) or as a YAML or JSON file (`--settings-file`).
+Each `key=value` argument replaces one setting:
 
     python -m fouri.run measure --config experiment.json --wells B02 C02 \
         --settings '{"overwrite": true}' --progress measure.jsonl --run 20261109T173005
     python -m fouri.run measure --config experiment.json --settings-file measure.yaml ring_width=8
     python -m fouri.run reconvert --config experiment.json --wells B02 --dry-run
+    python -m fouri.run new --config results --data nd2 --metadata well_metadata.csv
 
 The exit code is 0 for done, 1 for failed, 2 for a refused argument, and 3 for stopped. `reconvert`
 also exits with 2 after listing the changed wells without `--dry-run` or `--force`.
@@ -52,6 +54,7 @@ import getpass
 import importlib.metadata
 import inspect
 import json
+import os
 import platform
 import subprocess
 import sys
@@ -62,13 +65,24 @@ from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Any, Literal
 
+import pandas as pd
 import yaml
 from omegaconf import DictConfig, OmegaConf
 
 from fouri import report
 from fouri.adata import check_subsample
-from fouri.config import Experiment, load_config
-from fouri.io import adata_path, adata_sub_path, run_record_path
+from fouri.config import CONFIG_NAME, Experiment, load_config, save_config
+from fouri.experiment_setup import (
+    SAMPLE_ID,
+    conditions_in,
+    fill_sample_ids,
+    import_refusal,
+    imported_rows,
+    new_config,
+    rounds_from_nd2,
+)
+from fouri.io import adata_path, adata_sub_path, run_record_path, write_info_file
+from fouri.metadata import check_metadata, config_to_table, plate_sort_key, read_metadata_table, table_to_config
 from fouri.parallel import error_in_words
 from fouri.preprocess import changed_wells
 from fouri.report import say
@@ -140,6 +154,119 @@ def reconvert(config: str | Path, wells: Sequence[str] | None, *, dry_run: bool,
 
     say("Nothing deleted. Run again with --force to delete these and convert the well(s) again.")
     return 2
+
+
+def _reason(error: Exception) -> str:
+    if isinstance(error, OSError) and error.strerror:
+        return f"{error.strerror}: {error.filename}" if error.filename else error.strerror
+    return str(error).rstrip(".")
+
+
+def _count(number: int, word: str) -> str:
+    return f"{number} {word}{'' if number == 1 else 's'}"
+
+
+def _with_metadata(config: dict[str, Any], source: str) -> dict[str, Any] | None:
+    try:
+        table = read_metadata_table(source)
+    except (OSError, ValueError) as error:
+        say(f"Can't import: {_reason(error)}")
+        return None
+    wells = config_to_table(config["well_list"], config["well_metadata"])
+    columns = [str(column) for column in wells.columns if column not in ("well", SAMPLE_ID)]
+    refusal = import_refusal(table, columns)
+    if refusal is not None:
+        say(refusal)
+        return None
+    columns += [str(column) for column in table.columns if column not in ("well", SAMPLE_ID, *columns)]
+    records = [{str(key): value for key, value in row.items()} for row in wells.to_dict("records")]
+    rows = imported_rows(records, {}, table, columns)
+    rows.sort(key=lambda row: plate_sort_key(row["well"]))
+    conditions = list(config["condition_columns"])
+    filled = fill_sample_ids(
+        pd.DataFrame(rows, columns=["well", SAMPLE_ID, *columns]), conditions, conditions_in(config, conditions)
+    )
+    issues = check_metadata(filled, conditions, config["well_list"])
+    for _, message in issues:
+        say(message)
+    if any(level == "error" for level, _ in issues):
+        return None
+    well_list, well_metadata = table_to_config(filled)
+    return {**config, "well_list": well_list, "well_metadata": well_metadata}
+
+
+def new_experiment(config: str | Path, *, data: str = "", info_file: str = "", metadata: str | None = None) -> int:
+    """Write a new experiment's `experiment.json` file and, when missing, its `info_exp.csv` file.
+
+    The config is the one returned by `fouri.experiment_setup.new_config`. With `metadata`, the
+    CSV's columns replace those of the wells the CSV lists, as Import CSV on the Experiment page
+    replaces them (`fouri.experiment_setup.imported_rows`). Every other well keeps `sample_ID` 1.
+    The sample IDs are then filled by `fouri.experiment_setup.fill_sample_ids`. The errors and
+    warnings found by `fouri.metadata.check_metadata` are reported. When no file exists at the
+    experiment's `info_exp.csv` path, the rounds returned by
+    `fouri.experiment_setup.rounds_from_nd2` are written to the path (`fouri.io.write_info_file`).
+    The results directory is created when missing.
+
+    The exit code is 2, with no file written, for a refusal of `new_config`, a metadata CSV that
+    cannot be read or is refused by `fouri.experiment_setup.import_refusal`, an error found by
+    `check_metadata`, or an ND2 file that cannot be read. The exit code is also 2 when a write
+    fails.
+
+    Parameters
+    ----------
+    config : str | Path
+        The path to the results directory or to the `experiment.json` file in it. The directory
+        may not exist yet.
+    data : str, default=""
+        The ND2 directory, as typed in the New experiment dialog. An empty value gives the `data`
+        directory in the results directory. A relative path is read against the results directory.
+    info_file : str, default=""
+        The `info_exp.csv` file, as typed in the New experiment dialog. An empty value gives
+        `info_exp.csv` in the results directory. A relative path is read against the results
+        directory.
+    metadata : str | None, default=None
+        The path to a well metadata CSV, read by `fouri.metadata.read_metadata_table`. None skips
+        the metadata.
+
+    Returns
+    -------
+    int
+        The exit code: 0 when the files are written, 2 when refused.
+
+    Notes
+    -----
+    No line is added to the run record.
+    """
+    path = Path(config).expanduser()
+    folder = Path(os.path.abspath(path.parent if path.name == CONFIG_NAME else path))
+    try:
+        settings = new_config(folder, data=data, info_file=info_file)
+    except ValueError as error:
+        say(str(error))
+        return 2
+    if metadata is not None:
+        with_metadata = _with_metadata(settings, metadata)
+        if with_metadata is None:
+            return 2
+        settings = with_metadata
+    config_path = folder / CONFIG_NAME
+    exp = Experiment(settings, config_path)
+    try:
+        rounds = None if exp.info_file.exists() else rounds_from_nd2(exp.data_dir)
+        folder.mkdir(parents=True, exist_ok=True)
+        save_config(settings, config_path)
+        if rounds is not None:
+            write_info_file(exp, rounds)
+    except (OSError, ValueError) as error:
+        say(f"Not created: {_reason(error)}")
+        return 2
+    say(f"Wrote {config_path} with {_count(len(settings['well_list']), 'well')}.")
+    if rounds is not None:
+        say(
+            f"Wrote {exp.info_file} with {_count(len(rounds), 'round')} from the ND2 files. "
+            "Type the antibody in each channel, then run Convert images."
+        )
+    return 0
 
 
 def build_cell_table(exp: Experiment, filters: Sequence[str] = (), labels: Sequence[str] = ()) -> None:
@@ -676,8 +803,10 @@ def run_step(
 def main(argv: Sequence[str] | None = None) -> int:
     """Run the step named on the command line of `python -m fouri.run` and return the exit code.
 
-    With `reconvert` as the first argument, parses `--config`, `--wells`, and at most one of
-    `--dry-run` and `--force`, then returns the exit code of `reconvert`.
+    With `new` as the first argument, parses `--config`, `--data`, `--info`, and `--metadata`, then
+    returns the exit code of `new_experiment`. With `reconvert` as the first argument, parses
+    `--config`, `--wells`, and at most one of `--dry-run` and `--force`, then returns the exit code
+    of `reconvert`.
 
     Otherwise parses a step name (a `fouri.status.Step` value), `--config`, `--wells`, `--settings`
     (a JSON object), `--settings-file` (a YAML or JSON file), `--progress`, `--run`, and `key=value`
@@ -698,7 +827,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     Returns
     -------
     int
-        The exit code of `reconvert`, or the exit code of the step's outcome (`EXIT_CODES`).
+        The exit code of `new_experiment` or `reconvert`, or the exit code of the step's outcome
+        (`EXIT_CODES`).
 
     Raises
     ------
@@ -715,6 +845,22 @@ def main(argv: Sequence[str] | None = None) -> int:
     """
     if argv is None:
         argv = sys.argv[1:]
+
+    if argv and argv[0] == "new":
+        new_parser = argparse.ArgumentParser(
+            prog="python -m fouri.run new",
+            description="Write experiment.json and, when missing, info_exp.csv from the ND2 files.",
+        )
+        new_parser.add_argument("--config", required=True, help="the results directory, or its experiment.json")
+        new_parser.add_argument(
+            "--data", default="", help="the ND2 directory; data in the results directory if left out"
+        )
+        new_parser.add_argument(
+            "--info", default="", help="info_exp.csv; info_exp.csv in the results directory if left out"
+        )
+        new_parser.add_argument("--metadata", default=None, help="a well metadata CSV, read as Import CSV reads it")
+        new_args = new_parser.parse_args(argv[1:])
+        return new_experiment(new_args.config, data=new_args.data, info_file=new_args.info, metadata=new_args.metadata)
 
     if argv and argv[0] == "reconvert":
         reconvert_parser = argparse.ArgumentParser(

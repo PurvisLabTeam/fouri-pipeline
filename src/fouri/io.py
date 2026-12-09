@@ -6,6 +6,7 @@ atomic writes.
 
 import os
 import re
+import shutil
 import sys
 from collections.abc import Generator, Mapping, Sequence
 from contextlib import contextmanager
@@ -170,6 +171,38 @@ def read_info_file(exp: Experiment) -> pd.DataFrame:
     df = pd.read_csv(info)
     df.rename(columns={df.columns[0]: "round_name"}, inplace=True)
     return df
+
+
+def write_info_file(exp: Experiment, table: pd.DataFrame) -> Path:
+    """Write the `info_exp.csv` file with the first column renamed to `round_name`.
+
+    Copies an existing file to the same name with `.bak` appended (e.g., `info_exp.csv.bak`) before
+    writing.
+
+    Parameters
+    ----------
+    exp : Experiment
+        The Experiment that holds the file.
+    table : pd.DataFrame
+        The rounds table, in the layourtreturned by `read_info_file`.
+
+    Returns
+    -------
+    Path
+        The path of the file written.
+
+    Notes
+    -----
+    The index of `table` is not written.
+    """
+    path = exp.info_file
+    if path.exists():
+        shutil.copyfile(path, path.with_suffix(path.suffix + ".bak"))
+    to_save = table.rename(columns={table.columns[0]: "round_name"})
+    with atomic_write(path) as partial:
+        to_save.to_csv(partial, index=False)
+
+    return path
 
 
 def nd2_metadata(path: str | Path) -> ND2Metadata:
