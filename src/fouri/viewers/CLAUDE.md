@@ -32,7 +32,7 @@ Read with the root `CLAUDE.md` when a file under `src/fouri/viewers/` is read.
   shown and a colormap chosen for a signal kept across round and well switches, under the round's masks drawn as cyan
   and green outlines 2 px wide or, with `Masks` set to `Fill` in the panel, as a fill at 0.5 opacity, paintable in both
   (`R2 masks`, one Labels layer per round, each with its own Undo, emptied when a well opens), each channel's contrast
-  opening at its 1st and 99.5th percentiles. In the pan tool (the default) or the pick tool a click selects a cell and
+  opening at its 1st and 99.5th percentiles, its slider ranging over the image's own minimum to maximum. In the pan tool (the default) or the pick tool a click selects a cell and
   Shift+click adds or removes one, drawn white in the `selected cells` layer; a drag pans, and Escape or a click on the
   background clears the selection (in the paint, fill and polygon tools Escape stays napari's own). Delete deletes the
   selected cells, Shift+M merges them into the first one's number when they form one group touching at a side or a
@@ -53,7 +53,8 @@ Read with the root `CLAUDE.md` when a file under `src/fouri/viewers/` is read.
   layer is kept active: any other layer made active, by napari's Ctrl+Up or Ctrl+Down included, is replaced by it, so
   napari's own paint, fill, erase and polygon tools (keys P, F, E, 3; Z for pan) always show in the layer controls. The
   panel's `Colormap` sets the edited channel's image colormap, kept per signal across round and well switches (gray at
-  first), and `Contrast` its contrast limits, each image opening at its 1st and 99.5th percentiles. Three read-only
+  first), and `Contrast` its contrast limits, each image opening at its 1st and 99.5th percentiles, the slider ranging over the
+  image's own minimum to maximum. Three read-only
   layers are kept across round and well switches: `other channels`, the union of the round's other channels' final
   masks as a red 2 px outline at 0.5 opacity, shown whichever channels are shown and redrawn when one of them regrows
   or the edited channel changes; `cells`, the anchor's nuclei after `clear_border` moved into the round shown, as cyan

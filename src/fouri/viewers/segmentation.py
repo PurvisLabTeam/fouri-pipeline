@@ -164,6 +164,7 @@ class SegmentationViewer(BaseViewer):
                 contrast_limits=_contrast_limits(image),
                 visible=signal in self.shown_signals,
             )
+            channel.contrast_limits_range = _contrast_range(image)
             self.viewer.layers.insert(0, channel)
             self.channels[signal] = channel
 
@@ -401,6 +402,11 @@ class SegmentationViewer(BaseViewer):
 def _contrast_limits(image: npt.NDArray[Any]) -> tuple[float, float]:
     sample = image[::CONTRAST_SAMPLE_STEP, ::CONTRAST_SAMPLE_STEP]
     low, high = (float(value) for value in np.percentile(sample, CONTRAST_PERCENTILES))
+    return low, max(high, low + 1)
+
+
+def _contrast_range(image: npt.NDArray[Any]) -> tuple[float, float]:
+    low, high = float(image.min()), float(image.max())
     return low, max(high, low + 1)
 
 
