@@ -87,7 +87,9 @@ def _round_indices(paths: Sequence[Path], prefix: str, suffix: str) -> set[int]:
     return {int(match.group(1)) for path in paths if (match := re.fullmatch(pattern, path.name))}
 
 
-def changed_wells(exp: Experiment, wells: Sequence[str] | None = None) -> list[ChangedWell]:
+def changed_wells(
+    exp: Experiment, wells: Sequence[str] | None = None, *, info: pd.DataFrame | None = None
+) -> list[ChangedWell]:
     """Find the converted wells whose rounds no longer match `info_exp.csv`.
 
     A well is changed when a round of the well's round table differs in name, channels, or signals
@@ -102,6 +104,9 @@ def changed_wells(exp: Experiment, wells: Sequence[str] | None = None) -> list[C
         The Experiment that holds the files.
     wells : Sequence[str] | None, default=None
         The wells to check. Must be in `well_list`. None checks every well in `well_list`.
+    info : pd.DataFrame | None, default=None
+        The rounds table compared in place of `info_exp.csv` in the layout returned by
+        `fouri.io.read_info_file`. None falls back to reading `info_exp.csv` and comparing that.
 
     Returns
     -------
@@ -109,15 +114,15 @@ def changed_wells(exp: Experiment, wells: Sequence[str] | None = None) -> list[C
         One `ChangedWell` per changed well, sorted by plate row, then by column.
     """
     wells = exp.choose_wells(wells)
-    table = read_info_file(exp)
+    info = info if info is not None else read_info_file(exp)
     listed: dict[int, tuple[str, dict[str, str]]] = {}
-    for row_index, row in table.iterrows():
+    for position, (_, row) in enumerate(info.iterrows()):
         channel_signals = {
             str(col).strip(): stripped
             for col, cell in row.items()
             if col != "round_name" and not pd.isna(cell) and (stripped := str(cell).strip())
         }
-        listed[cast(int, row_index)] = (str(row["round_name"]), channel_signals)
+        listed[position] = (str(row["round_name"]), channel_signals)
 
     changed = []
     for well in wells:

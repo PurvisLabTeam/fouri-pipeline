@@ -59,7 +59,7 @@ Each experiment has one results directory, the directory holding `experiment.jso
 ```
 <results directory>/
     experiment.json        written by the Experiment page; experiment.json.bak is the previous version
-    info_exp.csv           the signal of each channel in each round
+    info_exp.csv           the signal of each channel in each round; info_exp.csv.bak is the previous version
     data/                  one directory per round (Round_<name>_...) holding the Well<W>_....nd2 files
     output_df/             round tables and transforms
     output_images/         one TIFF per channel of each round
@@ -81,6 +81,8 @@ R0,DNA,pRB,RB,
 R1,DNA,p21,cMyc,CyclinD1
 ```
 
+`info_exp.csv` is written in the Rounds section of the Experiment page, or by hand, for example in Excel. When the file does not exist, New experiment writes it from the ND2 files: one row per round directory, one column per channel, and `DNA` under the channel whose name contains `DAPI`, the other cells empty for the antibodies. Each Save in the Rounds section keeps the previous file as `info_exp.csv.bak`.
+
 Every channel of an ND2 file requires a column. Every round requires exactly one channel holding the alignment signal (`DNA` by default), and a round may not name the same signal twice. The round directory in `data/` is found by `Round_<name>_` in the directory name, and the ND2 file of a well by `Well<W>_` in the file name. For example:
 
 ```
@@ -97,7 +99,7 @@ An ND2 directory or an `info_exp.csv` stored outside the results directory is se
 
 The pages in the app's navigation follow the order of an experiment:
 
-1. **Experiment**: create the experiment with New experiment, which writes `experiment.json` in the results directory; then set the wells, their metadata, the condition columns, the sample IDs, the anchor round and the derived features.
+1. **Experiment**: create the experiment with New experiment, which writes `experiment.json` and, when missing, `info_exp.csv` in the results directory; then type the signal of each channel of each round in the Rounds section, and set the wells, their metadata, the condition columns, the sample IDs, the anchor round and the derived features.
 2. **Run**: Convert images, Segment nuclei, Align rounds and Find artifacts, on the wells chosen. **Status** shows the progress of each step in each well.
 3. **Review in napari**: check and correct the segmentation masks in the Segmentation editor and the alignment in the Alignment editor, and paint artifact masks in the Artifacts editor.
 4. **Run**: Measure cells, then Build cell table.
