@@ -14,7 +14,7 @@ from __future__ import annotations
 from nicegui import run, ui
 
 from fouri.app.dialogs import ask
-from fouri.app.finetuning import Regions, corrected_regions, delete_model
+from fouri.app.finetuning import Regions, corrected_regions
 from fouri.app.plate import wells_card
 from fouri.app.runner import Run, StepRequest
 from fouri.app.shell import page_frame
@@ -22,7 +22,7 @@ from fouri.app.state import POLL_SECONDS, STATE, kept_choices, run_going
 from fouri.app.steps import BUILT_IN_MODEL, default, models_left_out
 from fouri.config import Experiment
 from fouri.metadata import normalize_well, plate_sort_key
-from fouri.models import KeptModel, kept_models, shown_name
+from fouri.models import KeptModel, delete_model, kept_models, shown_name
 from fouri.parallel import error_in_words
 from fouri.status import Step
 

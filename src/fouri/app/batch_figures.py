@@ -216,7 +216,10 @@ def violin_figure(exp: Experiment, saved: SavedCorrection, condition: str, names
                 col=column + 1,
             )
     _layout(fig, VIOLIN_TITLE)
-    fig.update_layout(violinmode="group")
+    fig.update_layout(
+        violinmode="group",
+        legend={"orientation": "v", "y": 1, "yanchor": "top", "x": 1.02, "xanchor": "left"},
+    )
     fig.update_xaxes(type="category", categoryorder="array", categoryarray=order)
     fig.update_yaxes(title_text="z-score", row=1, col=1)
     return fig
