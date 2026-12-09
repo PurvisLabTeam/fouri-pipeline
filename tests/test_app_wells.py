@@ -10,17 +10,9 @@ from builders import INFO_EXP, ND2_FILE, ND2_FOLDER, four_wells, with_filters, w
 
 from fouri.app import wells
 from fouri.app.state import save_app_value
-from fouri.app.wells import (
-    fill_sample_ids,
-    imported_rows,
-    in_full,
-    new_config,
-    path_entry,
-    save_details,
-    save_wells,
-    wells_table,
-)
+from fouri.app.wells import save_details, save_wells, wells_table
 from fouri.config import Experiment
+from fouri.experiment_setup import fill_sample_ids, imported_rows, in_full, new_config, path_entry
 from fouri.metadata import read_metadata_table
 
 SMALL_AREAS = {"name": "small areas", "use": True, "rule": "between", "feature": "nuc_area", "low": 0, "high": 40}

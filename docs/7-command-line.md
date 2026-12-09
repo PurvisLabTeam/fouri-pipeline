@@ -1,6 +1,24 @@
 # 7. Run the steps from a command line
 
-Each step also runs as a separate program from a terminal, as the app starts each step, and each napari editor opens as a separate program.
+Each step also runs as a separate program from a terminal, as the app starts each step, and each napari editor opens as a separate program. An experiment can also be started from a terminal.
+
+## Start an experiment
+
+`new` does what **New experiment** does on the Experiment page (page 1): it writes `experiment.json` in the results directory and, when no `info_exp.csv` exists, writes one from the ND2 files.
+
+1. Open a terminal in the clone's directory, as for the [update steps](../README.md#update).
+2. Run `new` with `--config` set to the results directory or its `experiment.json`. Add `--data` when the ND2 directory is not `data/` in the results directory, and `--info` for an existing `info_exp.csv` stored elsewhere; a relative path is read from the results directory.
+3. To fill in the well metadata at the same time, add `--metadata` with a metadata CSV, in the format given in the repository's [README](../README.md#the-metadata-csv). The CSV is read as **Import CSV** reads it, and every well not listed in it keeps sample ID 1.
+
+```bash
+uv run python -m fouri.run new --help
+uv run python -m fouri.run new --config /data/exp12 --data /data/raw/exp12
+uv run python -m fouri.run new --config /data/exp12 --data /data/raw/exp12 --metadata well_metadata.csv
+```
+
+Then type the signal of each channel in the **Rounds** section of the Experiment page (page 1).
+
+Check before moving on: the command prints the files written and exits with code 0. It exits with code 2, without writing any file, when the results directory already has an `experiment.json`, the ND2 directory has no ND2 files, an existing `info_exp.csv` cannot be read, or the metadata CSV is rejected (a well listed twice, a well without ND2 files, or a sample ID other than a whole number above 0). `new` adds no line to `run_record.jsonl`.
 
 ## Run a step
 

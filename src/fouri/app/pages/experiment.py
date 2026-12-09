@@ -1,13 +1,16 @@
 """The Experiment page: the experiment's paths, plate, rounds, details, wells, and derived features.
 
 The Experiment card opens an `experiment.json` file or creates one with New experiment
-(`fouri.app.wells.new_config`). The Experiment card, the Experiment details card, the Wells and
-metadata card, and the Derived features card each have a Save that writes only the card's keys of
-`experiment.json`. The plate shows the state of each well over the per-well steps
-(`fouri.app.plate.overall_state`). The Wells and metadata card lists the errors and warnings found
-by `fouri.metadata.check_metadata`. The card's Save is refused while an error remains. The Derived
-features card shows the number of measured cells with a finite value for each formula
-(`fouri.app.derived.check_formulas`).
+(`fouri.experiment_setup.new_config`). New experiment also writes `info_exp.csv` from the ND2 files
+(`fouri.experiment_setup.rounds_from_nd2`) when no file exists at its path. The Experiment card, the
+Experiment details card, the Wells and metadata card, and the Derived features card each have a
+Save that writes only the card's keys of `experiment.json`. The Rounds card edits the rounds in a
+table whose Save writes `info_exp.csv` (`fouri.io.write_info_file`). The Save shows a question
+first when `fouri.preprocess.changed_wells` names converted wells whose rounds the Save changes.
+The plate shows the state of each well over the per-well steps (`fouri.app.plate.overall_state`).
+The Wells and metadata card lists the errors and warnings found by `fouri.metadata.check_metadata`.
+The card's Save is refused while an error remains. The Derived features card shows the number of
+measured cells with a finite value for each formula (`fouri.app.derived.check_formulas`).
 """
 
 from __future__ import annotations
@@ -30,25 +33,27 @@ from fouri.app.names import Feature, describe
 from fouri.app.plate import DASHED, OUTLINED, overall_state, plate
 from fouri.app.shell import UNRECOGNIZED, page_frame
 from fouri.app.state import STATE, open_experiment
-from fouri.app.wells import (
-    DETAILS,
+from fouri.app.wells import DETAILS, config_to_save, read_saved_conditions, save_details, save_wells, wells_table
+from fouri.config import CONFIG_NAME, Experiment, save_config
+from fouri.experiment_setup import (
+    CELL_PAGE_NAMES,
+    PAGE_NAME,
+    RENAME_IN_CSV,
     SAMPLE_ID,
     blank,
-    config_to_save,
     fill_sample_ids,
+    import_refusal,
     imported_rows,
     new_config,
-    read_saved_conditions,
-    save_details,
-    save_wells,
+    rounds_from_nd2,
     split_wells,
-    wells_table,
+    whole_id,
 )
-from fouri.config import CONFIG_NAME, Experiment, save_config
 from fouri.features import reserved_names
-from fouri.io import read_info_file
+from fouri.io import nd2_metadata, read_info_file, write_info_file
 from fouri.metadata import check_metadata, default_derived_features, plate_sort_key, read_metadata_table, wells_in_data
 from fouri.plots import GROUP_COLORS
+from fouri.preprocess import ChangedWell, changed_wells
 from fouri.status import State
 
 SECTION_TITLE = "text-[1.05rem] font-semibold"
@@ -86,6 +91,40 @@ RESULTS_IN_FULL = r"Give the results directory in full, for example Z:\Experimen
 CREATED = "Created experiment.json with {wells}. Fill in their conditions below."
 CREATED_FOLDER = "Created {folder} and experiment.json in it with {wells}. Fill in their conditions below."
 
+NO_INFO = (
+    "No info_exp.csv at {path}. The rounds below are read from the ND2 files and not saved yet: type the antibody "
+    "in each channel, then Save."
+)
+INFO_HINT = "Left empty: info_exp.csv in the results directory, written from the ND2 files when missing"
+ROUND = "round_name"
+KEY = "_key"
+ANCHOR = "_anchor"
+ANCHOR_FORMAT = "p => p.data && p.data._anchor ? p.value + ' (anchor)' : p.value"
+ROUND_UNNAMED = "Give every round a name."
+ROUND_TWICE = "{name} is listed twice. Give each round its own name."
+NAME_CHANNEL = "Name the channel."
+CHANNEL_THERE = 'There is already a channel "{name}".'
+NO_SIGNAL = "{name} has no signal. Type the signal in at least one channel, or delete the round."
+SIGNAL_TWICE = "{name} names {signal} twice. A signal can be in one channel per round."
+NO_ANCHOR_ROUND = (
+    "The anchor round is the {ordinal} round, and the table has {count}. Add rounds, or choose another anchor round "
+    "above and save it first."
+)
+NO_DIRECTORY = "No round directory in {folder} matches {name}."
+NO_CHANNEL = (
+    "{name} lists {signal} under {channel}, but the ND2 file of {name} has no {channel} channel (it has {has})."
+)
+ALIGNMENT_SIGNAL = "DNA"
+NO_DNA = (
+    "{rounds} {verb} no DNA signal. Convert images needs one alignment signal in each round, DNA unless set otherwise "
+    "on the Run page."
+)
+CHANGED_ROUNDS = (
+    "These converted wells hold rounds this Save changes. Convert images refuses them until they are reconverted:"
+)
+SAVED_ROUNDS = "Saved {name}. The previous version is in {name}.bak."
+SAVED_NEW_ROUNDS = "Saved {name}."
+
 DETAIL_LABELS = {
     "experiment_key": "Experiment key",
     "experiment_name": "Name",
@@ -105,11 +144,8 @@ NO_FILES = "{well} has no ND2 files and cannot be added."
 NO_ND2_FOUND = "No ND2 files found in {folder}. Wells can be removed but not added."
 NAME_IT = "Name the column."
 THERE_ALREADY = 'There is already a column "{name}".'
-PAGE_NAME = '"{name}" is a name the cell pages use.'
 MEASURED_COLUMN = 'The cells already have a column "{name}".'
-CELL_PAGE_NAMES = frozenset({"label", "included", "treatment time", CONDITION, PLATE_ROW, PLATE_COLUMN})
 WHOLE_ID = "A sample ID is a positive integer."
-IMPORT_ID = "Can't import: a sample ID is a positive integer, and {wells} {verb} others."
 FIX_PROBLEMS = "Fix the problems in red, then save."
 SAVED_WELLS = "Saved {wells} to experiment.json."
 IDS_CHANGED = "Sample IDs changed: {wells}, whose condition differs from the other wells with their ID."
@@ -127,13 +163,19 @@ def _reason(error: Exception) -> str:
     return text.rstrip(".")
 
 
-def _read_rounds(exp: Experiment) -> tuple[pd.DataFrame | None, str]:
-    """Return info_exp.csv's rounds, or None and what to tell the user when it can't be read."""
+def _read_rounds(exp: Experiment) -> tuple[pd.DataFrame | None, str, bool]:
+    """Return the rounds and the message, read from the ND2 files when no info_exp.csv exists."""
+    if not exp.info_file.exists():
+        try:
+            return rounds_from_nd2(exp.data_dir), NO_INFO.format(path=exp.info_file), True
+        except (OSError, ValueError):
+            pass
     try:
-        return read_info_file(exp), ""
+        return read_info_file(exp), "", False
     except (OSError, ValueError) as error:
         reason = _reason(error)
-        return None, f"Can't read info_exp.csv at {exp.info_file}: {reason}. Choose the right file above, then Save."
+        message = f"Can't read info_exp.csv at {exp.info_file}: {reason}. Choose the right file above, then Save."
+        return None, message, False
 
 
 def _anchor(exp: Experiment, rounds: pd.DataFrame) -> tuple[int | None, str]:
@@ -243,27 +285,6 @@ def _plate_card(exp: Experiment, states: dict[str, State]) -> None:
                 with ui.row().classes("items-center gap-1"):
                     ui.element("div").classes("w-3 h-3 rounded").style(style)
                     ui.label(name)
-
-
-def _rounds_card(exp: Experiment, rounds: pd.DataFrame, anchor: int) -> None:
-    channels = [str(channel) for channel in rounds.columns[1:]]
-    names = rounds["round_name"].astype(str).tolist()
-    with ui.card().classes("w-full max-w-[1000px] p-5 gap-2"):
-        ui.label("Rounds").classes(SECTION_TITLE)
-        ui.label(
-            f"{_count(len(names), 'round')}, {_count(len(channels), 'channel')}, from {Path(exp.info_file).name}. "
-            f"The anchor round is {names[anchor]}."
-        ).classes("text-sm muted")
-        with ui.grid(columns=len(channels) + 1).classes("gap-x-6 gap-y-1 items-center mt-1"):
-            ui.label("Round").classes("text-sm font-semibold")
-            for channel in channels:
-                ui.label(channel).classes("text-sm font-semibold")
-            for index, name in enumerate(names):
-                ui.label(name + (" (anchor)" if index == anchor else "")).classes("text-sm font-mono")
-                for channel in channels:
-                    value = rounds[channel].iloc[index]
-                    marker = str(value).strip() if pd.notna(value) and str(value).strip() else "—"
-                    ui.label(marker).classes("text-sm" + (" muted" if marker in {"—", "DNA"} else " font-medium"))
 
 
 def _as_typed(column: str) -> str:
@@ -536,6 +557,279 @@ class _Derived:
         ui.notify(SAVED_DERIVED.format(count=_count(len(self.rows), "derived feature")), type="positive")
 
 
+def _cell(value: object) -> str:
+    return "" if value is None else str(value).strip()
+
+
+def _joined(names: list[str]) -> str:
+    return names[0] if len(names) == 1 else f"{', '.join(names[:-1])} and {names[-1]}"
+
+
+def _ordinal(number: int) -> str:
+    suffix = "th" if 10 <= number % 100 <= 20 else {1: "st", 2: "nd", 3: "rd"}.get(number % 10, "th")
+    return f"{number}{suffix}"
+
+
+def _table_refusal(table: pd.DataFrame, anchor: int | None) -> str:
+    names = [str(name) for name in table[ROUND]]
+    if any(not name for name in names):
+        return ROUND_UNNAMED
+    seen: set[str] = set()
+    for name in names:
+        if name in seen:
+            return ROUND_TWICE.format(name=name)
+        seen.add(name)
+    channels = [str(column) for column in table.columns[1:]]
+    if any(not channel for channel in channels):
+        return NAME_CHANNEL
+    for index, channel in enumerate(channels):
+        if channel in channels[:index]:
+            return CHANNEL_THERE.format(name=channel)
+    for _, row in table.iterrows():
+        signals = [str(signal) for signal in row.iloc[1:] if str(signal)]
+        if not signals:
+            return NO_SIGNAL.format(name=row[ROUND])
+        for index, signal in enumerate(signals):
+            if signal in signals[:index]:
+                return SIGNAL_TWICE.format(name=row[ROUND], signal=signal)
+    if anchor is not None and anchor >= len(names):
+        return NO_ANCHOR_ROUND.format(ordinal=_ordinal(anchor + 1), count=_count(len(names), "round"))
+    return ""
+
+
+def _first_nd2(folder: Path) -> Path | None:
+    files = sorted(path for path in folder.iterdir() if path.is_file() and path.suffix.lower() == ".nd2")
+    return files[0] if files else None
+
+
+def _nd2_refusal(data_dir: Path, table: pd.DataFrame) -> str:
+    if not wells_in_data(data_dir):
+        return ""
+    folders = sorted(path for path in data_dir.iterdir() if path.is_dir())
+    for _, row in table.iterrows():
+        name = str(row[ROUND])
+        matching = [folder for folder in folders if f"Round_{name}_" in folder.name]
+        if not matching:
+            return NO_DIRECTORY.format(folder=data_dir, name=name)
+        first = _first_nd2(matching[0])
+        if first is None:
+            continue
+        has = [channel.name for channel in nd2_metadata(first).channels]
+        for channel, signal in row.iloc[1:].items():
+            if str(signal) and str(channel) not in has:
+                return NO_CHANNEL.format(name=name, signal=signal, channel=channel, has=", ".join(has))
+    return ""
+
+
+async def _ask_changed(changed: list[ChangedWell]) -> bool:
+    with ui.dialog() as dialog, ui.card().classes("p-5 gap-3 max-w-2xl"):
+        with ui.row().classes("items-center gap-2 no-wrap"):
+            ui.icon("warning").classes("text-2xl text-warning")
+            ui.label(CHANGED_ROUNDS).classes("text-sm")
+        with ui.column().classes("gap-1"):
+            for well in changed:
+                ui.label(f"{well.well}: {', '.join(well.rounds)}").classes("text-sm")
+        with ui.row().classes("w-full justify-end gap-2"):
+            ui.button("Cancel", on_click=lambda: dialog.submit(False)).props("flat")
+            ui.button("Save", icon="save", on_click=lambda: dialog.submit(True))
+    answer = await dialog
+    dialog.delete()
+    return answer is True
+
+
+class _Rounds:
+    def __init__(self) -> None:
+        self.source: tuple[Path, Path, Path] | None = None
+        self.exp: Experiment | None = None
+        self.rows: list[dict[str, Any]] = []
+        self.channels: dict[str, str] = {}
+        self.next_key = 0
+        self.next_field = 0
+        self.anchor: int | None = None
+        self.from_nd2 = False
+        self.selected: str | None = None
+        self.grid: ui.aggrid | None = None
+
+    def _key(self) -> int:
+        self.next_key += 1
+        return self.next_key
+
+    def _field(self) -> str:
+        self.next_field += 1
+        return f"c{self.next_field}"
+
+    def load(self, exp: Experiment, rounds: pd.DataFrame, from_nd2: bool) -> None:
+        self.source = (exp.config_path, exp.info_file, exp.data_dir)
+        self.next_field = 0
+        self.channels = {self._field(): str(column) for column in rounds.columns[1:]}
+        fields = list(self.channels)
+        self.rows = []
+        for _, line in rounds.iterrows():
+            cells = ["" if pd.isna(value) else _cell(value) for value in line]
+            row: dict[str, Any] = {KEY: self._key(), ROUND: cells[0]}
+            row.update(zip(fields, cells[1:], strict=True))
+            self.rows.append(row)
+        self.from_nd2 = from_nd2
+
+    def show(self, exp: Experiment, rounds: pd.DataFrame, anchor: int | None, from_nd2: bool) -> None:
+        if self.source != (exp.config_path, exp.info_file, exp.data_dir):
+            self.load(exp, rounds, from_nd2)
+        self.exp = exp
+        self.anchor = anchor
+        with ui.card().classes("w-full max-w-[1000px] p-5 gap-2"):
+            ui.label("Rounds").classes(SECTION_TITLE)
+            self.summary = ui.label().classes("text-sm muted")
+            self.table_area = ui.column().classes("w-full")
+            with ui.row().classes("items-end no-wrap gap-2 w-full"):
+                ui.button("Add round", icon="add", on_click=self._add_round).props("outline")
+                self.delete_button = ui.button("Delete round", icon="delete", on_click=self._delete_round).props(
+                    "outline"
+                )
+                self.channel_box = ui.input("New channel").classes("w-48")
+                self.channel_box.on("keydown.enter", self._add_channel)
+                ui.button("Add channel", icon="add", on_click=self._add_channel).props("outline")
+                ui.space()
+                ui.button("Save to info_exp.csv", icon="save", on_click=self._save)
+        self._draw()
+
+    def _summarize(self) -> None:
+        if self.exp is None:
+            return
+        names = [str(row[ROUND]) for row in self.rows]
+        source = "the ND2 files" if self.from_nd2 else Path(self.exp.info_file).name
+        text = f"{_count(len(names), 'round')}, {_count(len(self.channels), 'channel')}, from {source}."
+        if self.anchor is not None and self.anchor < len(names) and names[self.anchor]:
+            text += f" The anchor round is {names[self.anchor]}."
+        self.summary.set_text(text)
+
+    def _draw(self) -> None:
+        definitions: list[dict[str, Any]] = [
+            {"field": ROUND, "headerName": "Round", "rowDrag": True, ":valueFormatter": ANCHOR_FORMAT}
+        ]
+        definitions += [{"field": field, "headerName": name} for field, name in self.channels.items()]
+        data = [{**row, ANCHOR: index == self.anchor} for index, row in enumerate(self.rows)]
+        options: dict[str, Any] = {
+            "columnDefs": definitions,
+            "rowData": data,
+            "defaultColDef": {"cellDataType": False, "sortable": False, "resizable": True, "editable": True},
+            "singleClickEdit": True,
+            "stopEditingWhenCellsLoseFocus": True,
+            "rowDragManaged": True,
+            "rowSelection": {"mode": "singleRow", "checkboxes": True, "enableClickSelection": False},
+            ":getRowId": f"params => String(params.data.{KEY})",
+        }
+        if len(data) <= 10:
+            options["domLayout"] = "autoHeight"
+        self.table_area.clear()
+        with self.table_area:
+            self.grid = (
+                ui.aggrid(options).classes("w-full").style("height: 360px" if len(data) > 10 else "height: auto")
+            )
+            self.grid.on("rowDragEnd", self._dragged)
+            self.grid.on("selectionChanged", self._picked)
+        self.selected = None
+        self.delete_button.set_enabled(False)
+        self._summarize()
+
+    async def _sync(self) -> None:
+        if self.grid is None:
+            return
+        data = await self.grid.get_client_data(method="filtered_sorted")
+        self.rows = [
+            {
+                KEY: item[KEY],
+                ROUND: _cell(item.get(ROUND)),
+                **{field: _cell(item.get(field)) for field in self.channels},
+            }
+            for item in data
+        ]
+
+    async def _picked(self) -> None:
+        if self.grid is None:
+            return
+        chosen = await self.grid.get_selected_rows()
+        self.selected = str(chosen[0][KEY]) if chosen else None
+        self.delete_button.set_enabled(self.selected is not None)
+
+    async def _dragged(self) -> None:
+        await self._sync()
+        self._draw()
+
+    async def _add_round(self) -> None:
+        await self._sync()
+        self.rows.append({KEY: self._key(), ROUND: "", **dict.fromkeys(self.channels, "")})
+        self._draw()
+
+    async def _delete_round(self) -> None:
+        if self.selected is None:
+            return
+        await self._sync()
+        self.rows = [row for row in self.rows if str(row[KEY]) != self.selected]
+        self._draw()
+
+    async def _add_channel(self) -> None:
+        name = (self.channel_box.value or "").strip()
+        if not name:
+            ui.notify(NAME_CHANNEL, type="negative")
+            return
+        if name in self.channels.values():
+            ui.notify(CHANNEL_THERE.format(name=name), type="negative")
+            return
+        await self._sync()
+        field = self._field()
+        self.channels[field] = name
+        for row in self.rows:
+            row[field] = ""
+        self.channel_box.set_value("")
+        self._draw()
+
+    def _table(self) -> pd.DataFrame:
+        values = [[row[ROUND], *(row[field] for field in self.channels)] for row in self.rows]
+        return pd.DataFrame(values, columns=[ROUND, *self.channels.values()])
+
+    async def _save(self) -> None:
+        exp = self.exp
+        if exp is None:
+            return
+        await self._sync()
+        table = self._table()
+        try:
+            anchor: int | None = exp.anchor_round
+        except ValueError:
+            anchor = None
+        refusal = _table_refusal(table, anchor)
+        try:
+            refusal = refusal or await run.io_bound(_nd2_refusal, exp.data_dir, table)
+        except (OSError, ValueError) as error:
+            ui.notify(f"Not saved: {_reason(error)}", type="negative")
+            return
+        if refusal:
+            ui.notify(refusal, type="negative")
+            return
+        try:
+            changed = changed_wells(exp, info=table)
+        except (OSError, ValueError) as error:
+            ui.notify(f"Not saved: {_reason(error)}", type="negative")
+            return
+        if changed and not await _ask_changed(changed):
+            return
+        replaced = exp.info_file.exists()
+        try:
+            path = write_info_file(exp, table)
+        except OSError as error:
+            ui.notify(f"Not saved: {_reason(error)}", type="negative")
+            return
+        no_dna = [str(row[ROUND]) for _, row in table.iterrows() if ALIGNMENT_SIGNAL not in set(row.iloc[1:])]
+        if no_dna:
+            verb = "has" if len(no_dna) == 1 else "have"
+            ui.notify(NO_DNA.format(rounds=_joined(no_dna), verb=verb), type="warning")
+        saved = SAVED_ROUNDS if replaced else SAVED_NEW_ROUNDS
+        ui.notify(saved.format(name=path.name), type="positive")
+        open_experiment(exp.config_path)
+        self.source = None
+        _content.refresh()
+
+
 def _name_of(experiment: Experiment | None) -> str:
     return experiment.name if experiment is not None else ""
 
@@ -546,15 +840,6 @@ def _has_name(experiment: Experiment | None) -> bool:
 
 def _text(value: object) -> str:
     return "" if value is None else str(value)
-
-
-def _and(names: list[str]) -> str:
-    return names[0] if len(names) == 1 else f"{', '.join(names[:-1])} and {names[-1]}"
-
-
-def _whole(value: object) -> int | None:
-    text = str(value).strip()
-    return int(text) if text.isascii() and text.isdigit() and int(text) > 0 else None
 
 
 def _id_key(value: object) -> tuple[int, int, str]:
@@ -583,7 +868,7 @@ async def _new_experiment() -> None:
         browse.on_click(lambda: _browse_folder(results_box))
         data_box, browse = _path_row("ND2 directory", "", "Left empty: the data directory in the results directory")
         browse.on_click(lambda: _browse_folder(data_box, results_box.value))
-        info_box, browse = _path_row("info_exp.csv", "", "Left empty: info_exp.csv in the results directory")
+        info_box, browse = _path_row("info_exp.csv", "", INFO_HINT)
         browse.on_click(lambda: _browse_csv(info_box, results_box.value))
         problem = ui.label().classes("text-sm text-negative")
         problem.set_visibility(False)
@@ -612,9 +897,13 @@ async def _new_experiment() -> None:
                 refuse(f"Not created: {_reason(error)}")
                 return
             made = not folder.exists()
+            exp = Experiment(config, folder / CONFIG_NAME)
             try:
+                rounds = None if exp.info_file.exists() else rounds_from_nd2(exp.data_dir)
                 folder.mkdir(parents=True, exist_ok=True)
                 save_config(config, folder / CONFIG_NAME)
+                if rounds is not None:
+                    write_info_file(exp, rounds)
                 open_experiment(folder / CONFIG_NAME)
             except (OSError, ValueError) as error:
                 refuse(f"Not created: {_reason(error)}")
@@ -928,7 +1217,7 @@ class _Wells:
             if blank(value):
                 row[SAMPLE_ID] = ""
             else:
-                number = _whole(value)
+                number = whole_id(value)
                 if number is None:
                     ui.notify(WHOLE_ID, type="negative")
                     self._draw_table()
@@ -997,21 +1286,12 @@ class _Wells:
         for column in new_columns:
             problem = self._column_problem(column, measured)
             if problem is not None:
-                ui.notify(f"Can't import: {problem[0]} Rename the column in the CSV.", type="negative")
+                ui.notify(RENAME_IN_CSV.format(problem=problem[0]), type="negative")
                 return
-        if SAMPLE_ID in given:
-            bad = sorted(
-                {
-                    well
-                    for well, value in zip(table[WELL], table[SAMPLE_ID], strict=True)
-                    if not blank(value) and _whole(value) is None
-                },
-                key=plate_sort_key,
-            )
-            if bad:
-                verb = "has" if len(bad) == 1 else "have"
-                ui.notify(IMPORT_ID.format(wells=_and(bad), verb=verb), type="negative")
-                return
+        refusal = import_refusal(table, self.columns)
+        if refusal is not None:
+            ui.notify(refusal, type="negative")
+            return
         for column in new_columns:
             self._add_row_column(column)
         listed = list(dict.fromkeys(str(well) for well in table[WELL]))
@@ -1062,7 +1342,7 @@ class _Wells:
 
 
 @ui.refreshable
-def _content(derived: _Derived, details: _Details, wells: _Wells) -> None:
+def _content(derived: _Derived, details: _Details, wells: _Wells, rounds_card: _Rounds) -> None:
     exp = STATE.experiment
     with ui.row().classes("w-full gap-6 items-start"):
         with ui.card().classes("w-[560px] p-5 gap-3"):
@@ -1094,11 +1374,12 @@ def _content(derived: _Derived, details: _Details, wells: _Wells) -> None:
             results_box, browse = _path_row("Results directory", str(exp.base_dir), "Output directory for every step")
             browse.on_click(lambda: _browse_folder(results_box))
 
-            rounds, problem = _read_rounds(exp)
+            rounds, problem, from_nd2 = _read_rounds(exp)
             anchor: int | None = None
             states: dict[str, State] | None = None
             if rounds is not None:
-                anchor, problem = _anchor(exp, rounds)
+                anchor, anchor_problem = _anchor(exp, rounds)
+                problem = problem or anchor_problem
             if not problem:
                 states, problem = _plate_states(exp)
             with ui.row().classes("items-center gap-2 w-full"):
@@ -1134,15 +1415,15 @@ def _content(derived: _Derived, details: _Details, wells: _Wells) -> None:
                 ui.button("Save to experiment.json", icon="save", on_click=save)
 
         _status_plate(problem=problem, states=states)
-    if rounds is not None and anchor is not None and states is not None:
-        _rounds_card(exp, rounds, anchor)
+    if rounds is not None:
+        rounds_card.show(exp, rounds, anchor, from_nd2)
     details.show(exp)
     wells.show(exp)
-    derived.show(exp, rounds)
+    derived.show(exp, None if from_nd2 else rounds)
 
 
 @ui.page("/")
 def experiment_page() -> None:
     """Build the Experiment page, or only the Experiment card with no experiment open."""
     with page_frame("Experiment"):
-        _content(_Derived(), _Details(), _Wells())
+        _content(_Derived(), _Details(), _Wells(), _Rounds())
