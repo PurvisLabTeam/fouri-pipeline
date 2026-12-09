@@ -124,8 +124,7 @@ The page's rules are in `src/fouri/app/CLAUDE.md`.
 - Folder names are `DEFAULT_PATHS` in `config.py`; each can be overridden in the config's `paths`
   (relative to `base_dir` or absolute). A new folder needs an entry there and a property on `Experiment`.
 - The format stays readable as the older `project_config` files (`experiment_key`, `base_dir`,
-  `mac_base_dir`, `well_list`, `well_metadata`); `Experiment.__getitem__`/`.get` exist for code written
-  against that dict. New fields must be optional.
+  `mac_base_dir`, `well_list`, `well_metadata`). New fields must be optional.
 - Optional `anchor_round`: the round every other round is aligned onto, counted from 0 like `round_index`;
   default 0, the first round in `info_exp.csv`. The app's Experiment page sets it and always writes it, 0
   included.
@@ -147,7 +146,7 @@ the writing and the reading side, so change them together.
 | Align rounds | `output_df/tmat_{well}.npy`: rigid transforms (rounds × 3 × 3) indexed by `round_index`, identity for the anchor; found on the outlines at half size by default (`downscale_factor` 2: within 0.27 px of full size on the local wells, 4× faster) | hand alignment, Measure cells |
 | Hand alignment (alignment viewer) | replaces one entry of `tmat_{well}.npy` per saved round with a hand alignment: matching cells clicked in the alignment viewer (`fouri.viewers.AlignmentViewer`); creates the file if Align rounds never ran | Measure cells |
 | Find artifacts | `masks/{well}/masks_{well}_round_{NNN}.npz` (`fouri.artifacts.find_artifacts`; the step `artifacts` in `fouri.run`, Find artifacts on the Run page): `final_{signal}` (true or false per pixel) and `outlines_{signal}` (numbered objects, 0 for none) for every channel in the round's round table, in the shape of the round's images; `masks_{well}_round_{NNN}.json` beside the `.npz`: `edited` and, per signal, `spread` and `pad`. Until the artifact U-Net is retrained, the step is a stub: every mask empty, `spread` and `pad` 0, `edited` false; `fouri.artifacts.round_masks` is the one function the U-Net replaces. The mask editor (`fouri.viewers.artifacts.ArtifactViewer`, Review in napari) writes the same two files for each saved round, with `edited` true, the round's minimum mark size as `min_size` (a whole number from 0 to 200, 25 when absent, as in the `.json` written by Find artifacts) and, per signal, each artifact's own `spread` and `pad` under `artifacts` (`{"1": {"spread": 3, "pad": 5}}`); Find artifacts never replaces such a round | Measure cells (`final_{signal}`); the mask editor (both files) |
-| Measure cells | `cell_data/cell_data_{well}_df.csv` (no row-number column; older ones have `Unnamed: 0`) | Build cell table |
+| Measure cells | `cell_data/cell_data_{well}_df.csv` (no row-number column) | Build cell table |
 | Build cell table | `fullest_df.csv`, `standard_adata.h5ad` in `base_dir`: every cell no artifact mask covers, with `included` (true or false: whether the filters named in Build cell table's `filters` setting kept it) and a column per label named in its `labels` setting; excluded cells stay in both. Batch effects (`fouri.batch.correct_batches`; the step `batch` in `fouri.run`, Batch effects on the Run page) adds `layers["combat"]` (the ComBat-corrected z-scores, empty where not corrected) and `.uns["batch_effects"]` to `standard_adata.h5ad`, and the same layer to `standard_adata_sub.h5ad` when that file exists and was drawn from the same cell table (one drawn from an earlier cell table receives no layer, and the step says so); Build cell table writes `standard_adata.h5ad` again without either and removes the layer from `standard_adata_sub.h5ad` | Embedding, Batch effects |
 | Embedding | `standard_adata_sub.h5ad` in `base_dir`: the subsample with every measurement, each embedding in `.obsm` and the settings that made it in `.uns["embeddings"]`. Rerunning the subsample replaces the file and its embeddings | — |
 | Export | `exports/<name>.h5ad` or `exports/<name>.csv` in `base_dir` (`fouri.export.export_cells`, not listed on the Run page: the app's Export page, `fouri/app/pages/export.py`, starts the step and lists the exports made, with Load settings, which refills its form from the run record, and Delete): the included cells, or with embeddings the subsampled cells still included, each with its metadata, label columns and the features chosen, as measurements, z-scores (as built or from `layers["combat"]`) or both; an existing file is replaced only with `overwrite`, which the page sends after asking | nothing in the pipeline |
@@ -314,7 +313,7 @@ separator, a name ending in `.partial`, or a directory without `model.json`; Del
   wells of two or more conditions and fills the wells with none (`wells.fill_sample_ids`, in
   `src/fouri/app/CLAUDE.md`).
 - `features.build_fullest_df(exp, wells)` joins the CSV of each well given, in the order given (via
-  `io.cell_data_path`, dropping an old `Unnamed: 0` column if present) with its `well_metadata`; `treatment_time` is
+  `io.cell_data_path`) with its `well_metadata`; `treatment_time` is
   renamed `treatment time` in `fullest_df` and `adata.obs` (`_OBS_NAMES`), the name the pre-refactor notebooks used.
   The table holds every metadata column of the experiment (`features.metadata_obs_columns`), empty for a cell whose well
   has no value in it, a column held only by wells not measured included.
@@ -334,9 +333,13 @@ separator, a name ending in `.partial`, or a directory without `model.json`; Del
   the per-well cell counts it states how many of the experiment's wells it built from and names the wells not measured
   yet, and with no well measured it refuses before reading any cell data. It refuses, before reading any cell data, a
   derived feature named with the suffix `_covered` or with a name `features.reserved_names` gives, and a label named
-  twice in `labels`. It removes, after the derived features, every cell covered in any channel
-  (`fouri.artifacts.remove_covered`; an empty cover value, in cell data from before cover columns, counts as
-  uncovered), states the count, 0 included, and drops every `_covered` column. The saved filters named in the `filters`
+  twice in `labels`. It then refuses, before reading any cell data, a measured well whose cell data file's header
+  does not hold exactly the columns Measure cells writes for the well's round table (`features.unrecognized_cell_data`,
+  the columns from `features.cell_data_columns`), naming the wells and asking for Measure cells on them with Overwrite;
+  such a well still counts as measured, and the cell pages (`fouri.app.cells`) pass it over and name it. It removes,
+  after the derived features, every cell covered in any channel (`fouri.artifacts.remove_covered`; an empty cover
+  value, for a channel the cell's well lacks, counts as uncovered), states the count, 0 included, and drops every
+  `_covered` column. The saved filters named in the `filters`
   setting are then applied to the cells left, so a filter may use a derived feature, and the result is added as the
   column `included`; the saved labels named in the `labels` setting are applied to every cell left, included or not,
   one column per label. How each rule is computed and what Build cell table refuses are in
