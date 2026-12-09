@@ -51,6 +51,8 @@ uv run python -m fouri.run models
 uv run python -m fouri.run measure --help
 # write docs/reference/step-settings.md from the step functions' signatures; --check exits 1 when the page is stale
 uv run python -m fouri.step_settings
+# check out the newest release tag at origin and sync the environment, in a separate process (never in a development clone)
+uv run fouri-update
 ```
 
 `--settings` takes a step's settings as a JSON object and `--settings-file` as a YAML or JSON file; giving both is
@@ -95,6 +97,25 @@ brackets, then `Not readable, left out: <names>` when any; `--delete NAME` delet
 with `Not deleted: <reason>` when the deletion fails. Neither command writes a run record line. A step's name followed
 by `--help` prints the usual help, then `<step> settings:` and a line per setting
 (`fouri.step_settings.settings_help`).
+
+`fouri-update` (`fouri.update:main`, a `[project.scripts]` console command; `fouri/update.py` imports only the standard
+library and prints with `print` and `flush=True`, exempt from ruff's T20 in `pyproject.toml`) prints `The update runs in
+a separate process; its progress follows.`, then `start_update` copies `fouri/update.py` to a new temporary directory,
+left in place, and starts the copy with the base Python (`getattr(sys, "_base_executable", sys.executable)`, the
+`python.exe` beside it on Windows) in isolated mode with `--run --clone <clone>`; the command exits 0, or 1 with `Update
+not started: <reason>.` when the copy does not start. The copy (`run_update`) waits for the process `--wait-for` names to
+end; refuses with exit 2, changing nothing, a clone where `git status --porcelain --untracked-files=no` lists a file;
+looks for `uv` on `PATH`, else in `~/.local/bin`, exiting 1 without one; reads the newest `vMAJOR.MINOR.PATCH` tag from
+`git ls-remote --tags origin` (`newest_release`), exiting 1 with none or on a git failure; exits 0 when the clone's
+release (`installed_release`, `git describe --tags --exact-match HEAD`) is that tag or a newer one; otherwise runs `git
+fetch --tags origin`, `git checkout --quiet <tag>` and `uv sync --locked`, and when one fails checks out the commit
+recorded before the fetch, runs `uv sync --locked` again and exits 1. Given `--report`, the copy writes the outcome file
+(`outcome` one of `updated`, `current`, `refused` or `failed`, with `from`, `to` and `error`); given `--reopen`, the copy
+starts the clone's launcher at the end, whatever the outcome. Every git call captures its output, reads its input from
+`DEVNULL`, sets `GIT_TERMINAL_PROMPT` to `0` and passes `CREATE_NO_WINDOW` on Windows; `git ls-remote` and `git
+describe` time out after `GIT_TIMEOUT` (30 s). Started by the app (`report` given), the copy runs in a console window of
+its own on Windows and writes its output to `update.log` beside the outcome file on Linux and macOS, replaced at each
+update. `fouri-update` run in a development clone checks the clone out at the release tag.
 
 `fouri/step_settings.py`, which imports no NiceGUI, holds `SettingDoc` and `SETTING_DOCS`: an entry for every parameter
 of every step function but the experiment, the PHATE and UMAP settings inside Embedding's `runs` excepted, giving the

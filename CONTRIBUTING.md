@@ -78,6 +78,18 @@ Coverage (`[tool.coverage.run]` in `pyproject.toml`) excludes the modules withou
 
 Coverage counts only the code run by the test process: code run in a worker process started by `fouri.parallel`, or in a step started as a separate program, is reported as not covered.
 
+## Releases
+
+A lab member's copy follows releases: tags of the form `vMAJOR.MINOR.PATCH` on `main`. `uv run fouri-update` checks out the newest such tag at `origin` and runs `uv sync --locked`; a tag of another form (`v1.1.0-rc1`) is never chosen, and a clone already at the newest release, or at a newer one, is left as it is. The app checks for a newer release at start only in a copy checked out at a release tag; a clone on `main` or on a branch is never offered an update. In a development clone, `uv run fouri-update` leaves the clone on a detached HEAD at the release tag; `git switch main` returns the clone to `main`.
+
+`src/fouri/update.py` imports only the Python standard library. `fouri-update` copies the module to a new temporary directory and runs the copy with the base Python interpreter of the environment in isolated mode (`-I`), and no file of `.venv` is in use while `uv sync` replaces the environment.
+
+To publish a release:
+
+1. On a branch, raise `version` in `pyproject.toml`, run `uv lock` to write the new version to `uv.lock`, and merge the branch by a pull request.
+2. Tag the merge commit on `main` with the new version and push the tag: `git tag v1.1.0 <merge commit>`, then `git push origin v1.1.0`.
+3. Publish the release on GitHub from the tag, with its release notes.
+
 ## Command line
 
 The steps and the napari editors run from a command line as given in the tutorial's [command-line page](docs/7-command-line.md).
@@ -97,6 +109,7 @@ The steps and the napari editors run from a command line as given in the tutoria
 | `src/fouri/export.py`                                       | Export                                                |
 | `src/fouri/finetune.py`, `models.py`                        | Fine-tune Cellpose and the kept models                |
 | `src/fouri/run.py`, `status.py`                             | the command line and the state of each step           |
+| `src/fouri/update.py`                                       | the update command, `fouri-update`                    |
 | `src/fouri/step_settings.py`                                | each step's settings: the Run page's tooltips, a step's `--help` and `docs/reference/step-settings.md` |
 | `src/fouri/config.py`, `io.py`, `metadata.py`               | `experiment.json`, file names and file access, well metadata |
 | `src/fouri/report.py`, `parallel.py`, `plots.py`, `stats.py` | messages and progress bars, worker processes, figures, statistics |

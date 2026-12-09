@@ -2,10 +2,10 @@
 
 `STATE` is the single `AppState` of the app process, shared by every browser tab.
 `open_experiment` and `reopen_last` set the open experiment. `find_gpu` checks for a CUDA GPU.
-`poll_run` and `stop_run` act on the run going. `save_app_value` writes a single key under `app` in
-the `experiment.json` file. `kept_choices` returns the choices kept in memory for a page.
-`open_experiment` empties the kept choices of every page when a different `experiment.json` file is
-opened.
+`find_update` checks for a newer release. `poll_run` and `stop_run` act on the run going.
+`save_app_value` writes a single key under `app` in the `experiment.json` file. `kept_choices`
+returns the choices kept in memory for a page. `open_experiment` empties the kept choices of every
+page when a different `experiment.json` file is opened.
 """
 
 from __future__ import annotations
@@ -19,11 +19,13 @@ from nicegui import app
 
 from fouri.app.gpu import check_gpu
 from fouri.app.runner import Run
+from fouri.app.updates import Offer, find_offer
 from fouri.config import Experiment, load_config, save_config
 
 LAST_EXPERIMENT = "last_experiment"  # key in NiceGUI's general storage, kept in the user's own app-data
 POLL_SECONDS = 0.25  # how often the run's progress is read
 APP_NOT_READ = "experiment.json's app entry can't be read; nothing was saved."
+CLONE = Path(__file__).resolve().parents[3]
 
 
 @dataclass
@@ -36,6 +38,9 @@ class AppState:
     gpu: str | None = None  # the GPU's name; None when none was found
     checking_gpu: bool = True  # the check made when the app opens has not answered yet
     kept: dict[str, dict[str, Any]] = field(default_factory=dict)
+    offer: Offer | None = None
+    offer_answered: bool = False
+    outcome: dict[str, str] | None = None
 
 
 STATE = AppState()
@@ -48,6 +53,11 @@ async def find_gpu() -> None:
         STATE.gpu = await check_gpu()
     finally:
         STATE.checking_gpu = False
+
+
+async def find_update() -> None:
+    """Set `STATE.offer` from `find_offer` on the clone holding `fouri`."""
+    STATE.offer = await find_offer(CLONE)
 
 
 def run_going() -> bool:
