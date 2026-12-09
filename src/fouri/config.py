@@ -225,20 +225,6 @@ class Experiment:
         """The path to the directory of exported cell tables (`exports`)."""
         return self.paths["exports"]
 
-    # dict-style access for code written against the older project_config
-    def __getitem__(self, item: str) -> Any:
-        """Return a config value, as in a legacy `project_config` dict, `base_dir` resolved."""
-        if item == "base_dir":
-            return self.base_dir
-        return self.config[item]
-
-    def get(self, item: str, default: Any = None) -> Any:
-        """Return a config value or `default`, as in a legacy `project_config` dict."""
-        try:
-            return self[item]
-        except KeyError:
-            return default
-
     def __repr__(self) -> str:
         """Return the experiment key, base directory, and well count as text."""
         return f"Experiment({self.key!r}, base_dir={str(self.base_dir)!r}, {len(self.well_list)} wells)"

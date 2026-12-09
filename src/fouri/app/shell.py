@@ -1,7 +1,8 @@
 """The frame shared by every page of the app: the header and the page list on the left.
 
 `page_frame` builds the frame around a page's content. `running_line` returns the header's line for
-the running step. `empty_state` shows above a cell page the wells not measured yet.
+the running step. `empty_state` shows above a cell page the wells not measured yet and the wells
+whose cell data has unrecognized or missing columns.
 """
 
 from __future__ import annotations
@@ -21,6 +22,11 @@ from fouri.run import STEP_NAMES
 
 if TYPE_CHECKING:
     from fouri.app.cells import Cells
+
+UNRECOGNIZED = (
+    "Unrecognized column format for the cell data tables of wells {wells}. "
+    "Run Measure cells on these wells with Overwrite."
+)
 
 # address, name in the list, Material icon
 PAGES = [
@@ -92,10 +98,18 @@ def page_frame(title: str) -> Generator[None]:
 
 def _missing_line(cells: Cells) -> str:
     """Return the line a cell page shows above its content; nothing when every well is measured."""
-    if not cells.measured or not cells.missing:
+    if not cells.measured or not (cells.missing or cells.unrecognized):
         return ""
-    wells = len(cells.measured) + len(cells.missing)
-    return f"Showing {len(cells.measured)} of {wells} wells. Not measured yet: {', '.join(cells.missing)}."
+    wells = len(cells.measured) + len(cells.missing) + len(cells.unrecognized)
+    parts = [f"Showing {len(cells.measured)} of {wells} wells."]
+    if cells.missing:
+        parts.append(f"Not measured yet: {', '.join(cells.missing)}.")
+    if cells.unrecognized:
+        parts.append(
+            f"Cell data with unrecognized or missing columns: {', '.join(cells.unrecognized)} "
+            "(run Measure cells with Overwrite)."
+        )
+    return " ".join(parts)
 
 
 def empty_state(cells: Cells) -> None:
@@ -104,7 +118,11 @@ def empty_state(cells: Cells) -> None:
         with ui.card().classes("p-8 items-center gap-3 max-w-xl mx-auto mt-10"):
             ui.icon("hourglass_empty").classes("text-5xl muted")
             ui.label("No cells measured yet").classes("text-[1.05rem] font-semibold")
-            ui.label("Run Measure cells on at least one well to plot cells here.").classes("text-sm muted text-center")
+            if cells.unrecognized:
+                line = UNRECOGNIZED.format(wells=", ".join(cells.unrecognized))
+            else:
+                line = "Run Measure cells on at least one well to plot cells here."
+            ui.label(line).classes("text-sm muted text-center")
             ui.button("Go to Run", icon="play_circle", on_click=lambda: ui.navigate.to("/run"))
         return
     line = _missing_line(cells)
