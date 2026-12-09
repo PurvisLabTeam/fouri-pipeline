@@ -28,6 +28,7 @@ from fouri.app.embeddings import (
     COMBAT,
     ORIGINAL,
     RECORDS,
+    SUBSAMPLE,
     embedding_keys,
     embedding_names,
     read_number,
@@ -65,6 +66,7 @@ PLOT_MARGIN = {"l": 40, "r": 20, "t": 50, "b": 40}
 WHITE_PANEL = "background: #FFFFFF; border-radius: 12px"
 NO_PANEL = "background: transparent"
 EARLIER_TABLE = "Made from an earlier cell table. Run Embedding with Overwrite to update it."
+OLDER_SUBSAMPLE = "Computed by an older version. Run Embedding with Overwrite."
 SCALE_NOTE = "Markers are colored by their z-score; the color scale runs from the 1st to the 99th percentile."
 CORRECTED_NOTE = (
     "Markers are colored by their ComBat-corrected z-score; the color scale runs from the 1st to the 99th "
@@ -153,10 +155,15 @@ def _plot_config(key: str) -> dict[str, Any]:
 
 
 def _made_on_combat(adata: ad.AnnData, key: str) -> bool:
-    return str(adata.uns[RECORDS][key].get("values", ORIGINAL)) == COMBAT
+    return str(adata.uns[RECORDS][key]["values"]) == COMBAT
 
 
 def _view_tab(adata: ad.AnnData, exp: Experiment) -> None:
+    if "cell_table" not in adata.uns.get(SUBSAMPLE, {}):
+        with ui.row().classes("items-center gap-2 no-wrap"):
+            ui.icon("warning").classes("text-base text-warning")
+            ui.label(OLDER_SUBSAMPLE).classes("text-sm")
+        return
     keys = embedding_keys(adata)
     has_combat = COMBAT_LAYER in adata.layers
     obs = cast(pd.DataFrame, adata.obs).copy()
@@ -411,7 +418,7 @@ class _SetupTab:
                 self.left_out = _left_out(missing_features, missing_samples, self.where)
         self.setup = setup
         self.has_combat = adata is not None and COMBAT_LAYER in adata.layers
-        saved_values = str(setup.get("values", ORIGINAL))
+        saved_values = str(setup["values"])
         self.values = saved_values if self.has_combat and saved_values in VALUES_CHOICES else ORIGINAL
         self.values_gone = saved is not None and saved_values == COMBAT and not self.has_combat
         self.unticked: set[str] = set(setup["skipped"])

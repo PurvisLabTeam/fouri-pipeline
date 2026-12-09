@@ -181,9 +181,9 @@ def build_cell_table(exp: Experiment, filters: Sequence[str] = (), labels: Seque
     ValueError
         If a label is listed multiple times in `labels`, a derived feature's name ends in
         `_covered`, a derived feature is named as a measured column, a metadata column, `sample_ID`,
-        `well`, `label`, or `included` (`fouri.features.reserved_names`), or no well is measured.
-        The message names the labels or the derived features. The checks run before the cell table
-        is built.
+        `well`, `label`, or `included` (`fouri.features.reserved_names`), no well is measured, or a
+        cell data file for any well has unrecognized or missing columns. The checks run before the
+        cell table is built.
     """
     given_counts = Counter(labels)
     duplicated_labels = sorted(label for label, count in given_counts.items() if count > 1)
@@ -192,7 +192,7 @@ def build_cell_table(exp: Experiment, filters: Sequence[str] = (), labels: Seque
 
     from fouri.adata import build_adata
     from fouri.artifacts import remove_covered
-    from fouri.features import add_derived_features, build_fullest_df, reserved_names
+    from fouri.features import add_derived_features, build_fullest_df, reserved_names, unrecognized_cell_data
     from fouri.filters import apply_filters, named_filters
     from fouri.labels import apply_labels, named_labels
 
@@ -215,6 +215,12 @@ def build_cell_table(exp: Experiment, filters: Sequence[str] = (), labels: Seque
         say(
             f"Building cell table from {len(wells_measured)} of {len(exp.well_list)} wells. "
             f"The following wells have not been measured yet: {', '.join(wells_unmeasured)}."
+        )
+    unrecognized = unrecognized_cell_data(exp, wells_measured)
+    if unrecognized:
+        raise ValueError(
+            f"Unrecognized column format for the cell data tables of wells {', '.join(unrecognized)}. "
+            "Run Measure cells on these wells with Overwrite."
         )
 
     table = add_derived_features(build_fullest_df(exp, wells_measured), exp.derived_features)

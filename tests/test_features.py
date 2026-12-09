@@ -54,17 +54,6 @@ def test_a_formula_error_other_than_a_missing_column_stops(experiment: Experimen
     assert list(kept.columns) == list(table.columns)
 
 
-def test_an_old_row_number_column_is_dropped(experiment: Experiment) -> None:
-    varied_cell_data(experiment)
-    path = io.cell_data_path(experiment, "B02")
-    cells = pd.read_csv(path)
-    cells.to_csv(path)
-
-    table = features.build_fullest_df(experiment, experiment.well_list)
-
-    assert len(table.columns) == len(cells.columns) + len(experiment.metadata_columns)
-
-
 def test_measured_columns_come_from_the_round_tables(experiment: Experiment) -> None:
     unconverted = features.measured_columns(experiment)
     for well in ("B02", "B03"):

@@ -28,7 +28,7 @@ from fouri.app.derived import FormulaCheck, check_formulas
 from fouri.app.dialogs import ask, pick_file, pick_folder
 from fouri.app.names import Feature, describe
 from fouri.app.plate import DASHED, OUTLINED, overall_state, plate
-from fouri.app.shell import page_frame
+from fouri.app.shell import UNRECOGNIZED, page_frame
 from fouri.app.state import STATE, open_experiment
 from fouri.app.wells import (
     DETAILS,
@@ -397,9 +397,13 @@ class _Derived:
             return self.problem
         cells = self._measured()
         if cells is None:
+            if self.cells is not None and self.cells.unrecognized:
+                refusal = UNRECOGNIZED.format(wells=", ".join(self.cells.unrecognized))
+                return f"Not checked: {refusal[0].lower()}{refusal[1:]}"
             return NO_WELLS
-        if cells.missing:
-            return SOME_WELLS.format(measured=len(cells.measured), wells=len(cells.measured) + len(cells.missing))
+        if cells.missing or cells.unrecognized:
+            wells = len(cells.measured) + len(cells.missing) + len(cells.unrecognized)
+            return SOME_WELLS.format(measured=len(cells.measured), wells=wells)
         return ""
 
     def _recheck(self) -> None:
