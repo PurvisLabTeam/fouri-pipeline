@@ -3,12 +3,12 @@
 Cut-offs are set on the histogram of a feature for the chosen samples' cells, with suggested
 cut-offs (`fouri.features.suggest_cutoffs`). Gates are drawn on a scatter plot of two features. The
 cells shown are the cells not covered by an artifact mask and kept by the switched-on filters
-(`fouri.app.rules.kept_cells`), or every cell with Show all cells. Each plot shows the same number
-of cells shown from each well, at most Cells per well (`fouri.features.stratified_rows`). The class
-shares are computed from every cell shown. When the saved filters cannot be read or applied, the
-message refusing the filters is shown above the plot. Save label writes the rule under
-`app.labels`, in the format given in the module `Notes` of `fouri.labels`. The Add to cell table
-switch of a saved rule writes only `use`.
+(`fouri.app.rules.kept_cells`) when Cells shown is Kept by filters, or every cell when Cells shown
+is All cells. Each plot shows the same number of cells shown from each well, at most Cells per well
+(`fouri.features.stratified_rows`). The class shares are computed from every cell shown. When the
+saved filters cannot be read or applied, the message refusing the filters is shown above the plot.
+Save label writes the rule under `app.labels`, in the format given in the module `Notes` of
+`fouri.labels`. The Add to cell table switch of a saved rule writes only `use`.
 """
 
 from __future__ import annotations
@@ -79,6 +79,7 @@ TABS_PROPS = "dense align=left no-caps outside-arrows mobile-arrows"
 NEW_TAB_LABEL = "+ New label"
 UNNAMED = "unnamed"
 USE_LABEL = "Add to cell table"
+CELLS_SHOWN = {False: "Kept by filters (default)", True: "All cells"}
 SHOW_LINES = "Show suggestions"
 OTSU_GAP = "Otsu and valley"
 SUBTITLE_JOIN = " · "
@@ -437,7 +438,9 @@ class _LabelsPage:
         empty_state(self.cells)
         with ui.row().classes("w-full items-center no-wrap gap-4"):
             self.tabs = ui.tabs(on_change=self.tab_picked).props(TABS_PROPS).classes("grow min-w-0")
-            ui.switch("Show all cells", value=self.every_cell, on_change=self.show_all).classes("shrink-0")
+            ui.select(CELLS_SHOWN, value=self.every_cell, label="Cells shown", on_change=self.cells_shown).classes(
+                "shrink-0 w-56"
+            )
         self.unreadable_line = ui.label().classes("text-sm text-negative")
         with ui.row().classes("w-full no-wrap items-start gap-6"):
             self.editor = ui.column().classes("w-80 shrink-0 gap-2")
@@ -500,7 +503,7 @@ class _LabelsPage:
         self.label.use = value
         self.opened["use"] = value
 
-    async def show_all(self, e: ValueChangeEventArguments[Any]) -> None:
+    async def cells_shown(self, e: ValueChangeEventArguments[Any]) -> None:
         self.every_cell = bool(e.value)
         self.set_shown()
         await self.update()

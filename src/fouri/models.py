@@ -1,8 +1,8 @@
-"""Kept fine-tuned Cellpose models: listing, lookup by name, and display names.
+"""Kept fine-tuned Cellpose models: listing, lookup by name, display names, and deletion.
 
 `kept_models` lists the kept models. `model_path` returns the model file of a kept model by name.
 `shown_name` returns the display name of a kept model. `models_dir` returns the directory of the
-kept models.
+kept models. `delete_model` deletes a kept model.
 
 Notes
 -----
@@ -16,10 +16,13 @@ by strings. A boolean does not count as an integer.
 
 import datetime as dt
 import json
+import shutil
 from dataclasses import dataclass
 from pathlib import Path
 
 from fouri.io import app_data_dir
+
+SEPARATORS = ("/", "\\")
 
 
 @dataclass(frozen=True)
@@ -122,6 +125,20 @@ def model_path(name: str) -> Path:
 def shown_name(model: KeptModel) -> str:
     """Return a kept model's display name (e.g., `Fine-tuned 2026-11-17 20:42 [test: B02, C02]`)."""
     return f"Fine-tuned {model.created:%Y-%m-%d %H:%M} [{model.experiment_key}: {', '.join(model.wells)}]"
+
+
+def delete_model(name: str) -> None:
+    """Delete a kept model, raising `FileNotFoundError` if `name` is not a kept model."""
+    directory = models_dir() / name
+    if (
+        name in ("", ".", "..")
+        or directory.name != name
+        or any(separator in name for separator in SEPARATORS)
+        or name.endswith(".partial")
+        or not (directory / "model.json").is_file()
+    ):
+        raise FileNotFoundError(f"Model {name} is not on this PC.")
+    shutil.rmtree(directory)
 
 
 def _read_kept_model(directory: Path) -> KeptModel:

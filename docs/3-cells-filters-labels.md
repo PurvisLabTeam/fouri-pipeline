@@ -23,7 +23,7 @@ Explore plots the same cells as the cell table, read from the measured wells, so
 
 Data: Stallaert et al., The structure of the human cell cycle, Cell Systems 13, 230–240 (2022), [doi:10.1016/j.cels.2021.10.007](https://doi.org/10.1016/j.cels.2021.10.007)
 
-**log10 x**, **log10 y** and **Hide outliers (outside 0.5–99.5 %)** change the axes. The plots show the cells included by the filters switched on; **Show all cells** shows the excluded cells too.
+**Cells shown**, at the top of the controls, chooses the cells plotted: **Kept by filters** plots the cells included by the filters switched on, and **All cells** adds the cells the filters exclude and the cells under an artifact mask. **log10 x**, **log10 y** and **Hide the lowest and highest 0.5 %** change the axes; the last hides the lowest and highest 0.5 % of the values on each axis plotted, under either choice of **Cells shown**. The Labels & gates page has the same **Cells shown**.
 
 ## Filters
 

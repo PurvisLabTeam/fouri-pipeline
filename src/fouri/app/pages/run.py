@@ -8,7 +8,9 @@ CPU when no GPU is found, and before Convert images deletes and reconverts the c
 state the switched-on filters and labels, the saved batch set-up, and the embedding set-up. When Run
 is clicked, the saved filters, labels, and set-ups are read again from the `experiment.json` file
 and sent as the steps' settings. The page's choices are kept between pages
-(`fouri.app.state.kept_choices`).
+(`fouri.app.state.kept_choices`). An info icon beside each setting and each Overwrite switch shows
+the setting's effect as a tooltip on hover (`fouri.step_settings.SETTING_DOCS`), and the icon beside
+Parallel processes shows `fouri.step_settings.WORKERS_TOOLTIP`.
 """
 
 from __future__ import annotations
@@ -49,10 +51,12 @@ from fouri.metadata import normalize_well, plate_sort_key
 from fouri.preprocess import changed_wells
 from fouri.run import STEP_NAMES
 from fouri.status import PER_WELL_STEPS, Step
+from fouri.step_settings import SETTING_DOCS, WORKERS_TOOLTIP
 
 SECTION_TITLE = "text-[1.05rem] font-semibold"
 BADGE_STYLE = "background: var(--c-primary-soft); color: var(--c-primary)"
 WORKER_CHOICES = {0: "Automatic", 1: "1", 2: "2", 4: "4", 8: "8", 12: "12"}  # 0 is Automatic
+TOOLTIP_PROPS = 'anchor="top right" self="bottom left" max-width="22rem"'
 MAX_BARS = 3  # the step's own bars shown under the step bar
 IDLE = "No run in progress."
 # the step bar's color and the line above it once a run has ended
@@ -163,22 +167,29 @@ def ending(run: Run) -> str:
 # -- the page ------------------------------------------------------------------------------------
 
 
+def _info(text: str) -> None:
+    with ui.icon("info_outline").classes("text-lg muted cursor-help shrink-0"):
+        ui.tooltip(text).props(TOOLTIP_PROPS).classes("text-sm")
+
+
 def _control(step: Step, setting: Setting, values: dict[str, Any]) -> None:
-    if setting.control == "number":
-        whole = whole_number(step, setting.name)
-        box = ui.number(setting.label, precision=0 if whole else None)
-        if whole:
-            box.props("step=1")
-        box.bind_value(values, setting.name).classes("w-56")
-    elif setting.control == "switch":
-        ui.switch(setting.label).bind_value(values, setting.name)
-    elif setting.control == "choice" and setting.choices is not None:
-        ui.select(setting.choices(), label=setting.label).bind_value(values, setting.name).classes("w-56")
-        left_out = models_left_out() if setting.name == "model" else None
-        if left_out:
-            ui.label(left_out).classes("text-xs text-warning")
-    else:  # text
-        ui.input(setting.label).bind_value(values, setting.name).classes("w-56")
+    with ui.row().classes("items-center gap-1 no-wrap"):
+        if setting.control == "number":
+            whole = whole_number(step, setting.name)
+            box = ui.number(setting.label, precision=0 if whole else None)
+            if whole:
+                box.props("step=1")
+            box.bind_value(values, setting.name).classes("w-56")
+        elif setting.control == "switch":
+            ui.switch(setting.label).bind_value(values, setting.name)
+        elif setting.control == "choice" and setting.choices is not None:
+            ui.select(setting.choices(), label=setting.label).bind_value(values, setting.name).classes("w-56")
+        else:  # text
+            ui.input(setting.label).bind_value(values, setting.name).classes("w-56")
+        _info(SETTING_DOCS[step][setting.name].effect)
+    left_out = models_left_out() if setting.name == "model" else None
+    if left_out:
+        ui.label(left_out).classes("text-xs text-warning")
 
 
 def _gpu_line() -> None:
@@ -334,6 +345,7 @@ def _step_card(
                     box.disable()
             if step in OVERWRITE_STEPS:
                 ui.switch("Overwrite").bind_value(overwrite, step).props("dense")
+                _info(SETTING_DOCS[step]["overwrite"].effect)
         settings = shown_settings(step)
         if settings:
             with ui.expansion("Settings").classes("w-full text-sm").props("dense"), ui.column().classes("gap-2 py-1"):
@@ -565,7 +577,9 @@ def _content(exp: Experiment) -> None:
                 ui.label("Steps").classes(SECTION_TITLE)
                 ui.label("Wells already done are skipped unless Overwrite is on.").classes("text-sm muted")
             wells_card(exp, well_choices)
-            ui.select(WORKER_CHOICES, label="Wells processed in parallel").bind_value(workers, "count").classes("w-80")
+            with ui.row().classes("items-center gap-1 no-wrap"):
+                ui.select(WORKER_CHOICES, label="Parallel processes").bind_value(workers, "count").classes("w-80")
+                _info(WORKERS_TOOLTIP)
             for badge, step in enumerate(RUN_PAGE_STEPS, start=1):
                 _step_card(exp, badge, step, ticked, overwrite, values[step])
         _progress_card(start)
