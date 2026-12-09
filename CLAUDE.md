@@ -43,6 +43,14 @@ uv run python -m fouri.run reconvert --config experiment.json --wells B02 --dry-
 uv run python -m fouri.run reconvert --config experiment.json --wells B02 --force
 # start an experiment as New experiment does: experiment.json and, when missing, info_exp.csv from the ND2 files
 uv run python -m fouri.run new --config ~/data/new_exp --data ~/data/4i_baseline/data --metadata well_metadata.csv
+# print each well's state in each step and the states of the outputs, as the Status page shows them
+uv run python -m fouri.run status --config ~/data/4i_local_test/experiment.json --wells B02
+# list the kept fine-tuned models; --delete NAME deletes one, with no question
+uv run python -m fouri.run models
+# a step's settings after the usual help
+uv run python -m fouri.run measure --help
+# write docs/reference/step-settings.md from the step functions' signatures; --check exits 1 when the page is stale
+uv run python -m fouri.step_settings
 ```
 
 `--settings` takes a step's settings as a JSON object and `--settings-file` as a YAML or JSON file; giving both is
@@ -75,11 +83,39 @@ all blank (`conditions_in`); `check_metadata`'s errors and warnings are printed 
 directory, writes experiment.json with `save_config` and, when no file exists at `exp.info_file`, `info_exp.csv`
 from `rounds_from_nd2`, prints a line per file written and exits 0. It writes no run record line.
 
+`status` (`fouri.run.print_status`) takes `--config` and an optional `--wells` and prints a line naming the experiment
+by its `experiment_key`, or by its directory's name when the key is empty, with the count of the wells shown; a table of
+each chosen well's state in each per-well step as `fouri.status.step_status` gives it (`partial 4/6` with the rounds
+done of the total); a line under the table per blocked state, `C02, Convert images: <note>.`; then the states of Build
+cell table, Batch effects and Embedding, each with its note when there is one. An experiment, well or output that cannot
+be read (an `OSError`, `ValueError` or `KeyError`) prints `Can't show the status: <reason>` and exits 2. `models`
+(`fouri.run.manage_models`) lists the kept models newest first, each as its shown name with its directory name in
+brackets, then `Not readable, left out: <names>` when any; `--delete NAME` deletes one through
+`fouri.models.delete_model` with no question asked, exiting 2 with the refusal for a name `delete_model` refuses and 1
+with `Not deleted: <reason>` when the deletion fails. Neither command writes a run record line. A step's name followed
+by `--help` prints the usual help, then `<step> settings:` and a line per setting
+(`fouri.step_settings.settings_help`).
+
+`fouri/step_settings.py`, which imports no NiceGUI, holds `SettingDoc` and `SETTING_DOCS`: an entry for every parameter
+of every step function but the experiment, the PHATE and UMAP settings inside Embedding's `runs` excepted, giving the
+setting's effect in general terms, in one sentence ending with its default (on the Run page, the tooltip of an info
+icon beside the setting, Overwrite included),
+`see` (pairs of link text and address, for a setting passed to another package: the effect then names the package's
+parameter, `Passed to Cellpose as flow_threshold.`), and `default` and `takes`, the words replacing those read from
+the signature (a parameter defaulting to None or with no default; Embedding's set-up settings, the saved set-up's).
+`WORKERS_TOOLTIP` is the tooltip of the Run page's Parallel processes box, and each `n_workers` entry ends with
+`Default Automatic, chosen from this PC's cores and free memory.` `python -m fouri.step_settings` writes
+`docs/reference/step-settings.md`, a table per step in run order with each setting's default and the values it takes
+read from the step function's signature by `check_settings`' rules (an empty tuple's default `none`); `--check` exits 1,
+writing no file, when the page differs from what it would write or a step function's parameter has no entry. A
+parameter added to a step function needs an entry, and the page written again.
+
 `.github/workflows/checks.yml`, the workflow `Checks`, runs on every pull request and every push to `main`, on Ubuntu,
 Windows and macOS with `fail-fast` off and uv's cache off: `uv sync --locked`, `uv run ruff check src tests`,
 `uv run ruff format --check src tests`, `uv run mypy`, `uvx pydoclint@0.12.0 src/fouri` and
 `uv run pytest -m "not gpu" -n 0 --tb=short`. On Ubuntu only, a step before `uv sync --locked` installs `libgl1`,
-`libegl1`, `libxkbcommon-x11-0` and `libdbus-1-3` with `apt-get`, for Qt; the test step adds `--cov=fouri` with a
+`libegl1`, `libxkbcommon-x11-0` and `libdbus-1-3` with `apt-get`, for Qt; a step after pydoclint runs
+`uv run python -m fouri.step_settings --check`, failing the job on a stale step settings page; the test step adds `--cov=fouri` with a
 terminal report, a Markdown report appended to the job summary and `coverage.xml`; and a last step uploads
 `coverage.xml` to Codecov with `codecov/codecov-action@v7` and the `CODECOV_TOKEN` secret, a failed upload not failing
 the job. No coverage minimum is set; `.github/codecov.yml` sets the Codecov badge's color range, red below 60 % and
@@ -280,7 +316,7 @@ counts the corrected regions saved (`fouri.app.finetuning.corrected_regions`: th
 in every well, a well whose round table is missing passed over) and names each well's
 rounds that hold them. The page lists the kept models with their created time, experiment key and wells, and the
 left-out line of the Run page's Model row. Delete asks, then removes the model's directory whole through
-`fouri.app.finetuning.delete_model`, which raises `FileNotFoundError`, removing nothing, for an empty name, `.` or
+`fouri.models.delete_model`, which raises `FileNotFoundError`, removing nothing, for an empty name, `.` or
 `..`, a name that is not a directory's own name inside `models/cellpose` (a name with a drive), a name holding a path
 separator, a name ending in `.partial`, or a directory without `model.json`; Delete is disabled while a run is going.
 
@@ -409,8 +445,10 @@ does, the embedding keys (`run_key`) and the `app.embedding` format are in `.cla
 ## Writing for this repo
 
 - `README.md` and the tutorial, the pages under `docs/` (the index `docs/README.md` and seven numbered pages, their
-  screenshots in `docs/images/`), are written for lab members, and `CONTRIBUTING.md` for developers; a change that
-  alters what `README.md`, `CONTRIBUTING.md` or a tutorial page states updates that file in the same commit.
+  screenshots in `docs/images/`), and the reference pages in `docs/reference/` (`experiment-file.md`, written by hand,
+  and `step-settings.md`, generated by `python -m fouri.step_settings` and never edited by hand) are written for lab
+  members, and `CONTRIBUTING.md` for developers; a change that alters what `README.md`, `CONTRIBUTING.md`, a tutorial
+  page or `experiment-file.md` states updates that file in the same commit.
 - `main` is protected: each change is a short branch off `main` (`feat/…`, `fix/…`, `chore/…`, `docs/…`,
   `refactor/…`), merged by a pull request with a merge commit once the three Checks jobs pass; squash and rebase
   merges are off, and the head branch is deleted on merge.

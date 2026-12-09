@@ -1,4 +1,4 @@
-100000000000000# 5. Embed the cells
+# 5. Embed the cells
 
 This stage produces `standard_adata_sub.h5ad`: a subsample of each sample's included cells, with every measurement and the PHATE and UMAP embeddings computed on the subsample.
 
@@ -40,7 +40,7 @@ On the **View embeddings** tab:
 
 <img src="images/embedding-view.png" alt="Embedding page: the View embeddings tab with a PHATE embedding colored by cycA" width="1354">
 
-The **Record** lists the settings the embedding was made with: method, dimensions, top N, the method's settings, chosen features, samples, values, ranking k, seeds, and the features used with their scores.
+The **Record** lists the settings the embedding was made with: method, dimensions, top N, the method's settings, chosen features, samples, values, ranking k, seeds, and the features used with their scores. **Chosen features** and **Features used** show the number of features; a click lists them, one per line, each with its column name in brackets, **Features used** adding each feature's score.
 
 Check before moving on: the **Embedding** list holds each embedding set up, and the **Record** of each names the features and samples chosen.
 

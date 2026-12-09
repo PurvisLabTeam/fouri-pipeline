@@ -1,9 +1,10 @@
 """The Explore page: plots of the cells of the measured wells.
 
 The cells shown are the cells not covered by an artifact mask and kept by the switched-on filters
-(`fouri.app.rules.kept_cells`), or every cell with Show all cells. The cells shown are plotted as a
-histogram, a scatter plot, a density plot, a violin plot, or a well map (`fouri.app.figures.Kind`),
-with the settings chosen on the left of the page (`fouri.app.figures.explore_figure`). The controls
+(`fouri.app.rules.kept_cells`) when Cells shown is Kept by filters, or every cell when Cells shown
+is All cells. The cells shown are plotted as a histogram, a scatter plot, a density plot, a violin
+plot, or a well map (`fouri.app.figures.Kind`), with the settings chosen on the left of the page
+(`fouri.app.figures.explore_figure`). The controls
 shown depend on the kind of plot. The cells line under the plot gives the number of cells plotted
 and the cells left out, by reason (`fouri.app.figures.cells_line`). When the saved filters cannot
 be read or applied, the message refusing the filters is shown above the plot.
@@ -44,7 +45,8 @@ from fouri.io import read_info_file
 
 GROUP, MARKER = "Group", "Feature"
 NONE = "(none)"
-HIDE_OUTLIERS = "Hide outliers (outside 0.5\N{EN DASH}99.5 %)"
+HIDE_OUTLIERS = "Hide the lowest and highest 0.5 %"
+CELLS_SHOWN = {False: "Kept by filters (default)", True: "All cells"}
 NUCLEUS_TOTAL, NUCLEUS_MEAN = MEASURES["total_nuc_protein"], MEASURES["nuc_mean"]
 SECTION_TITLE = "text-sm font-medium"
 MODE_SECONDS = 0.25
@@ -215,6 +217,9 @@ def _explorer(cells: Cells, menu: Menu, kept: pd.Series | None, problem: str | N
 
     with ui.row().classes("w-full no-wrap items-start gap-6"):
         with ui.column().classes("w-80 shrink-0 gap-2"):
+            ui.select(CELLS_SHOWN, value=view.every_cell, label="Cells shown", on_change=on("every_cell")).classes(
+                "w-full"
+            )
             ui.label("Plot").classes(SECTION_TITLE)
             ui.radio([kind.value for kind in Kind], value=view.kind.value, on_change=on("kind", Kind)).props("dense")
 
@@ -241,10 +246,10 @@ def _explorer(cells: Cells, menu: Menu, kept: pd.Series | None, problem: str | N
             small_plots_box = ui.checkbox("One plot per group", value=view.small_plots, on_change=on("small_plots"))
             well_box = ui.select(cells.measured, value=view.well, label="Well", on_change=on("well")).classes("w-full")
 
-            ui.checkbox("log10 x", value=view.log_x, on_change=on("log_x"))
-            log_y_box = ui.checkbox("log10 y", value=view.log_y, on_change=on("log_y"))
-            ui.checkbox(HIDE_OUTLIERS, value=view.hide_outliers, on_change=on("hide_outliers"))
-            ui.switch("Show all cells", value=view.every_cell, on_change=on("every_cell"))
+            with ui.row().classes("w-full items-center gap-x-4 gap-y-0"):
+                ui.checkbox("log10 x", value=view.log_x, on_change=on("log_x"))
+                log_y_box = ui.checkbox("log10 y", value=view.log_y, on_change=on("log_y"))
+                ui.checkbox(HIDE_OUTLIERS, value=view.hide_outliers, on_change=on("hide_outliers"))
             with ui.row().classes("w-full no-wrap gap-2"):
                 bins_x_box = (
                     ui.number(

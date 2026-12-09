@@ -236,10 +236,36 @@ def _joined(values: Iterable[Any]) -> str:
     return "\n".join(str(value) for value in values)
 
 
-def record_rows(adata: ad.AnnData, key: str) -> list[tuple[str, str]]:
-    """Return an embedding's record as (label, value) rows for the Embedding page's view tab."""
+def _titled(column: str, titles: Mapping[str, str]) -> str:
+    title = titles.get(column, column)
+    return column if title == column else f"{title} ({column})"
+
+
+def record_rows(adata: ad.AnnData, key: str, titles: Mapping[str, str]) -> list[tuple[str, str | list[str]]]:
+    """Return an embedding's record as (label, value) rows for the Embedding page's view tab.
+
+    The value of `Chosen features` and of `Features used` is a list of lines, one per feature: the
+    feature's title followed by the column name in brackets, or the column name alone when the title
+    is the column name. Each line of `Features used` ends with the feature's score. Every other
+    value is text.
+
+    Parameters
+    ----------
+    adata : ad.AnnData
+        The subsample holding the embedding.
+    key : str
+        The embedding's key in `.obsm`.
+    titles : Mapping[str, str]
+        The title of each column (e.g., `AKT · nucleus mean` for `R8_AKT_nuc_mean`), as given by
+        `fouri.app.names.Feature.title`.
+
+    Returns
+    -------
+    list[tuple[str, str | list[str]]]
+        The rows, in display order.
+    """
     record = adata.uns[RECORDS][key]
-    rows = [
+    rows: list[tuple[str, str | list[str]]] = [
         ("Method", str(record["method"])),
         ("Dimensions", str(int(record["dims"]))),
         ("Top N", str(int(record["top_n"]))),
@@ -247,12 +273,12 @@ def record_rows(adata: ad.AnnData, key: str) -> list[tuple[str, str]]:
     rows += [(str(name), str(value)) for name, value in sorted(dict(record.get("settings", {})).items())]
     used = zip(record["features"], record["scores"], strict=True)
     rows += [
-        ("Chosen features", _joined(record["chosen"])),
+        ("Chosen features", [_titled(str(column), titles) for column in record["chosen"]]),
         ("Samples", _joined(int(sample) for sample in record["samples"])),
         ("Values", VALUES_NAMES.get(str(record["values"]), str(record["values"]))),
         ("Ranking k", str(int(record["ranking_k"]))),
         ("Seed", str(int(record["seed"]))),
         ("Subsample seed", str(int(adata.uns[SUBSAMPLE]["seed"]))),
-        ("Features used", _joined(f"{feature} {float(score):.3f}" for feature, score in used)),
+        ("Features used", [f"{_titled(str(feature), titles)} {float(score):.3f}" for feature, score in used]),
     ]
     return rows

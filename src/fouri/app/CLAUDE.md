@@ -141,10 +141,10 @@ written to disk. `open_experiment` empties `STATE.kept` when the file opened is 
 Windows, counts as another) and keeps the choices when the same file is opened again, as after a Save. A new start
 of the app begins with none.
 
-- Run: the wells chosen, the steps ticked, each step's Overwrite and shown settings, and the wells processed in
-  parallel. On return a well no longer in the experiment is dropped, a new well is chosen, a setting no longer
-  shown is dropped, a new setting is at its default, and a value no longer among a choice setting's options (a
-  fine-tuned model deleted since) is at its default.
+- Run: the wells chosen, the steps ticked, each step's Overwrite and shown settings, and Parallel processes. On return
+  a well no longer in the experiment is dropped, a new well is chosen, a setting no longer shown is dropped, a new
+  setting is at its default, and a value no longer among a choice setting's options (a fine-tuned model deleted since)
+  is at its default.
 - Export: the settings Export would send, written on every change; on return the form is refilled through the
   path of Load settings (`_ExportPage.load`), which names the features and embeddings no longer present.
 - Models: the wells chosen, reconciled as on the Run page, and Epochs as shown.
