@@ -47,9 +47,10 @@ and no cell table, is refused there; runs given, an empty list included, are pas
 The view tab shows a Corrected values switch with Color by marker when the subsample holds `layers["combat"]`;
 choosing an embedding sets the switch to whether the record's `values` is `combat`, and with the switch on the
 markers are colored by their ComBat-corrected z-score (`plot_embedding`'s `layer`). The record lists Values,
-Original or ComBat-corrected (Original for a record without `values`). The view tab notes, above an embedding, that
-the subsample holding it was drawn from an earlier cell table (`fouri.adata.is_current_subsample`): `Made from an
-earlier cell table. Run Embedding with Overwrite to update it.`
+Original or ComBat-corrected. A subsample without a cell table id (`.uns["subsample"]["cell_table"]`) has the view
+tab show only `Computed by an older version. Run Embedding with Overwrite.`, in place of the embeddings. Otherwise the
+view tab notes, above an embedding, that the subsample holding it was drawn from an earlier cell table
+(`fouri.adata.is_current_subsample`): `Made from an earlier cell table. Run Embedding with Overwrite to update it.`
 
 ## fouri.embedding
 
@@ -96,9 +97,9 @@ earlier cell table. Run Embedding with Overwrite to update it.`
   side with `parallel_map` on its top-ranked chosen features, and saves each under
   `X_{method}_{dims}d_top{n}_{setting}{value}…` (settings sorted), the name `run_key(run)` gives, which the app's
   set-up tab also uses, so the set-up, the Run page and `embed_grid` agree. The same run with the same chosen features,
-  samples, ranking k, seed and values replaces its embedding (the result is identical; a record without `values` counts
-  as `original`); other inputs get `_2`, `_3`. `.uns["embeddings"][key]` records method, dims, top_n, settings, chosen,
-  the samples with at least one embedded cell, ranking_k, seed, values, and the features used with their scores.
+  samples, ranking k, seed and values replaces its embedding (the result is identical); other inputs get `_2`, `_3`.
+  `.uns["embeddings"][key]` records method, dims, top_n, settings, chosen, the samples with at least one embedded
+  cell, ranking_k, seed, values, and the features used with their scores.
 - `plots.plot_embedding(adata, key, color_by, *, title=None, layer=None)`: plotly, 2D (WebGL) or 3D; a
   measurement or a number column on a Viridis scale from the 1st to the 99th percentile, a text or category column
   one trace and color per group (`GROUP_COLORS`, the app's). With `layer`, `color_by` must be a measurement and is

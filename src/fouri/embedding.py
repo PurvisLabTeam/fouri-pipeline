@@ -38,8 +38,7 @@ An embedding record is a dict with the keys:
 - `samples`: the sample IDs with at least one embedded cell, sorted.
 - `ranking_k`: the number of neighbors of each cell in the ranking.
 - `seed`: the random seed of the embedding.
-- `values`: `original` for the z-scores in `.X`, or `combat` for the ComBat-corrected z-scores. A
-  record without `values` is read as `original`.
+- `values`: `original` for the z-scores in `.X`, or `combat` for the ComBat-corrected z-scores.
 - `features`: the features embedded, best-ranked first.
 - `scores`: the Laplacian score of each feature of `features`, as a float array.
 
@@ -678,5 +677,5 @@ def _same_inputs(stored: Mapping[str, typing.Any], record: Mapping[str, typing.A
         and [int(sample) for sample in stored["samples"]] == list(record["samples"])
         and int(stored["ranking_k"]) == record["ranking_k"]
         and int(stored["seed"]) == record["seed"]
-        and str(stored.get("values", "original")) == record["values"]
+        and str(stored["values"]) == record["values"]
     )

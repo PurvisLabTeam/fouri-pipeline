@@ -26,7 +26,7 @@ from scipy.stats import gaussian_kde, zscore
 from skimage.filters import threshold_multiotsu, threshold_otsu
 
 from fouri.config import Experiment
-from fouri.io import cell_data_path, read_round_table, round_table_path
+from fouri.io import cell_data_path, read_round_table
 from fouri.metadata import feature_prefix, plate_sort_key
 from fouri.report import say
 
@@ -145,16 +145,47 @@ def stratified_rows(wells: pd.Series, shown: pd.Series, cap: int, *, seed: int =
     return Strata(rows=wells[drawn].index, per_well=per_well, excluded=excluded)
 
 
-def measured_columns(exp: Experiment) -> list[str]:
-    """List the column names of the cell data files, except `well`, from the wells' round tables.
+def cell_data_columns(exp: Experiment, well: str) -> list[str]:
+    """List the column names of the cell data file Measure cells writes for a well.
 
-    The names are computed from the round table of each well in `well_list`, whether or not the well
-    is measured. A well without a round table file is skipped. The names are:
+    Computes the names from the well's round table (`read_round_table`):
 
     - `label`, `nuc_area`, `ring_area`, and the shape columns (`fouri.measure`).
     - `<prefix>_<measure>` for each channel of each round and each measure of `MEASURES`, `<prefix>`
       built by `feature_prefix` from the round name and the signal (e.g., `R0_pRB_nuc_mean`).
     - `<prefix>_covered` for each channel of each round.
+    - `well`.
+
+    Parameters
+    ----------
+    exp : Experiment
+        The Experiment that holds the round table.
+    well : str
+        The well, zero-padded (e.g., `B02`).
+
+    Returns
+    -------
+    list[str]
+        The column names, sorted lexicographically, without repeats.
+    """
+    table = read_round_table(exp, well)
+    cols = [
+        f"{feature_prefix(round_name, signal)}_{suffix}"
+        for round_name, signal in zip(table["round_name"], table["signal"], strict=True)
+        for suffix in _CHANNEL_SUFFIXES
+    ]
+    cols.extend(_SHAPE_IDENTITY)
+    cols.append("well")
+
+    return sorted(dict.fromkeys(cols))
+
+
+def measured_columns(exp: Experiment) -> list[str]:
+    """List the column names of the cell data files, except `well`, from the wells' round tables.
+
+    Combines the column names `cell_data_columns` gives for each well in `well_list` that has a
+    round table file, whether or not the well was measured. A well without a round table file is
+    skipped.
 
     Parameters
     ----------
@@ -169,24 +200,19 @@ def measured_columns(exp: Experiment) -> list[str]:
     """
     measured = []
     for well in exp.well_list:
-        table_path = round_table_path(exp, well)
-
-        if not table_path.exists():
+        try:
+            measured.extend(cell_data_columns(exp, well))
+        except FileNotFoundError:
+            # does not have a round table file
             continue
-        table = read_round_table(exp, well)
-        channels = [
-            f"{feature_prefix(round_name, signal)}_{suffix}"
-            for round_name, signal in zip(table["round_name"], table["signal"], strict=True)
-            for suffix in _CHANNEL_SUFFIXES
-        ]
-        measured.extend(channels)
 
     if measured == []:
         # No well was converted yet.
         return measured
 
-    measured.extend(_SHAPE_IDENTITY)
-    return sorted(dict.fromkeys(measured))
+    measured = sorted(dict.fromkeys(measured))
+    measured.remove("well")
+    return measured
 
 
 def reserved_names(exp: Experiment) -> set[str]:
@@ -204,6 +230,37 @@ def reserved_names(exp: Experiment) -> set[str]:
         (`metadata_obs_columns`), `sample_ID`, `well`, `label`, and `included`.
     """
     return {*measured_columns(exp), *metadata_obs_columns(exp), "sample_ID", "well", "label", "included"}
+
+
+def unrecognized_cell_data(exp: Experiment, wells: Sequence[str]) -> list[str]:
+    """List the wells whose cell data file does not have columns recognized by this pipeline.
+
+    Parameters
+    ----------
+    exp : Experiment
+        The Experiment that holds the cell data files and round tables.
+    wells : Sequence[str]
+        The wells to check, zero-padded (e.g., `B02`). Each well must have a cell data file and a
+        round table file.
+
+    Returns
+    -------
+    list[str]
+        The wells with unrecognized or missing columns.
+
+    Notes
+    -----
+    The order of columns is not compared.
+    """
+    unrecognized_wells = []
+    for well in wells:
+        data = pd.read_csv(cell_data_path(exp, well), nrows=0)
+        expected_cols = set(cell_data_columns(exp, well))
+        found_cols = set(data.columns)
+        if expected_cols != found_cols:
+            unrecognized_wells.append(well)
+
+    return unrecognized_wells
 
 
 def build_fullest_df(exp: Experiment, wells: Sequence[str]) -> pd.DataFrame:
@@ -232,10 +289,6 @@ def build_fullest_df(exp: Experiment, wells: Sequence[str]) -> pd.DataFrame:
     -------
     pd.DataFrame
         The cell table, one row per cell, with the cell data columns, then the metadata columns.
-
-    Notes
-    -----
-    A legacy cell data file's `Unnamed: 0` row-number column is dropped.
     """
     frames = []
     metadata = exp.well_metadata
@@ -253,7 +306,6 @@ def build_fullest_df(exp: Experiment, wells: Sequence[str]) -> pd.DataFrame:
     for column in metadata_obs_columns(exp):
         if column not in fullest_df.columns:
             fullest_df[column] = np.nan
-    fullest_df = fullest_df.drop(columns="Unnamed: 0", errors="ignore")
     fullest_df = fullest_df.astype({col: str for col in metadata_obs_columns(exp) if col != "sample_ID"})
     fullest_df["sample_ID"] = fullest_df["sample_ID"].astype("category")
     return fullest_df

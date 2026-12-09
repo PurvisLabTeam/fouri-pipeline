@@ -21,7 +21,7 @@ import pandas as pd
 
 from fouri.app.names import Feature, describe
 from fouri.config import Experiment
-from fouri.features import add_derived_features, metadata_obs_columns
+from fouri.features import add_derived_features, metadata_obs_columns, unrecognized_cell_data
 from fouri.io import cell_data_path, read_info_file
 from fouri.metadata import natural_key, normalize_well
 from fouri.status import measured_wells
@@ -34,7 +34,6 @@ PLATE_COLUMN = "plate column"
 CONDITION_JOIN = " · "  # between the condition columns' values: Palbo · 24h
 BLANK = "(blank)"
 
-ROW_NUMBER = "Unnamed: 0"  # the row-number column older cell data files have
 COVER = "_covered"
 
 
@@ -48,6 +47,7 @@ class Cells:
     groups: list[str]
     measured: list[str]
     missing: list[str]
+    unrecognized: list[str]
     covered: pd.Series
 
 
@@ -117,7 +117,6 @@ def add_groups(table: pd.DataFrame, exp: Experiment) -> list[str]:
 
 
 def _as_built(base: pd.DataFrame, exp: Experiment) -> pd.DataFrame:
-    base = base.drop(columns=ROW_NUMBER, errors="ignore")
     text = {column: str for column in metadata_obs_columns(exp) if column != "sample_ID" and column in base}
     base = base.astype(text)
     if "sample_ID" in base:
@@ -138,19 +137,20 @@ def _covered(table: pd.DataFrame) -> pd.Series:
 
 def _load(exp: Experiment) -> Cells:
     measured, missing = measured_wells(exp)
-    if not measured:
-        return Cells(pd.DataFrame(), pd.DataFrame(), {}, [], measured, missing, pd.Series(dtype=bool))
+    unrecognized = unrecognized_cell_data(exp, measured)
+    read = [well for well in measured if well not in unrecognized]
+    if not read:
+        return Cells(pd.DataFrame(), pd.DataFrame(), {}, [], read, missing, unrecognized, pd.Series(dtype=bool))
 
     obs_names = dict(zip(exp.metadata_columns, metadata_obs_columns(exp), strict=True))
     metadata = exp.well_metadata
     frames = []
     based = []
-    for well in measured:
+    for well in read:
         frame = pd.read_csv(cell_data_path(exp, well))
         meta = metadata.get(well, {})
         values = {obs_names.get(column, column): [value] * len(frame) for column, value in meta.items()}
         based.append(pd.concat([frame, pd.DataFrame(values, index=frame.index)], axis=1))
-        frame = frame.drop(columns=ROW_NUMBER, errors="ignore")
         frame[WELL] = well
         frames.append(frame)
     base = _as_built(pd.concat(based, ignore_index=True), exp)
@@ -162,7 +162,7 @@ def _load(exp: Experiment) -> Cells:
 
     numbers = [column for column in table.select_dtypes("number").columns if not str(column).endswith(COVER)]
     features = describe(numbers, read_info_file(exp))
-    return Cells(table, base, features, groups, measured, missing, _covered(table))
+    return Cells(table, base, features, groups, read, missing, unrecognized, _covered(table))
 
 
 def load_cells(exp: Experiment) -> Cells:

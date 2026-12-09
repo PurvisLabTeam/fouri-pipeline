@@ -353,16 +353,29 @@ def test_filters_are_judged_on_the_cells_left_after_the_masks(experiment: Experi
     assert left_out_after_the_masks == _left_out(pd.read_csv(io.fullest_df_path(exp)))
 
 
-def test_cell_data_without_cover_columns_counts_as_uncovered(experiment: Experiment) -> None:
+def test_cell_data_without_cover_columns_is_refused(experiment: Experiment) -> None:
     _measured_wells(experiment, covered=("B03", 2))
     path = io.cell_data_path(experiment, "B03")
     cells = pd.read_csv(path)
     cells.drop(columns=[column for column in cells.columns if column.endswith("_covered")]).to_csv(path, index=False)
 
-    run.build_cell_table(experiment)
+    with pytest.raises(ValueError, match="B03"):
+        run.build_cell_table(experiment)
 
-    assert _cells(pd.read_csv(io.fullest_df_path(experiment))) == _every_cell(experiment)
-    assert _cells(ad.read_h5ad(io.adata_path(experiment)).obs) == _every_cell(experiment)
+    assert _table_files(experiment) == {}
+
+
+def test_a_row_number_column_is_refused(experiment: Experiment) -> None:
+    _measured_wells(experiment)
+    path = io.cell_data_path(experiment, "B02")
+    cells = pd.read_csv(path)
+    cells.insert(0, "Unnamed: 0", range(len(cells)))
+    cells.to_csv(path, index=False)
+
+    with pytest.raises(ValueError, match="B02"):
+        run.build_cell_table(experiment)
+
+    assert _table_files(experiment) == {}
 
 
 def _changed_b02(exp: Experiment, monkeypatch: pytest.MonkeyPatch) -> dict[Path, bytes]:

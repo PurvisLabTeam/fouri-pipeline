@@ -249,7 +249,7 @@ def record_rows(adata: ad.AnnData, key: str) -> list[tuple[str, str]]:
     rows += [
         ("Chosen features", _joined(record["chosen"])),
         ("Samples", _joined(int(sample) for sample in record["samples"])),
-        ("Values", VALUES_NAMES.get(str(record.get("values", ORIGINAL)), str(record.get("values")))),
+        ("Values", VALUES_NAMES.get(str(record["values"]), str(record["values"]))),
         ("Ranking k", str(int(record["ranking_k"]))),
         ("Seed", str(int(record["seed"]))),
         ("Subsample seed", str(int(adata.uns[SUBSAMPLE]["seed"]))),
