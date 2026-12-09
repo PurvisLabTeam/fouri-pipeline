@@ -1,24 +1,39 @@
 # 1. Set up an experiment
 
-The Experiment page writes `experiment.json` in the results directory. It includes the input paths, the anchor round, the wells with their metadata and the derived features, which are read by every step.
+The Experiment page writes `experiment.json` and `info_exp.csv`, the list of rounds, in the results directory. `experiment.json` includes the input paths, the anchor round, the wells with their metadata and the derived features. Every step reads both files.
 
 ## Experiment
 
-The results directory holds `info_exp.csv` and the `data/` directory of ND2 files, or both are stored elsewhere and chosen below. The format of `info_exp.csv` is given in the repository's [README](../README.md#the-results-directory).
+The results directory holds the `data/` directory of ND2 files and `info_exp.csv`, the list of rounds, or both are stored elsewhere and chosen below. New experiment writes `info_exp.csv` from the ND2 files when the file does not exist; the format is given in the repository's [README](../README.md#the-results-directory).
 
 To open an existing experiment, type the path of its `experiment.json`, or of the directory holding the file, in the **experiment.json** box and press Enter, or click **Browse**. To start a new experiment:
 
 1. On the Experiment page, click **New experiment**.
-2. In **Results directory (holds experiment.json)**, type the full path or click **Browse**. Leave **ND2 directory** and **info_exp.csv** empty when `data/` and `info_exp.csv` are in the results directory.
-3. Click **Create**. The app writes `experiment.json` with every well that has ND2 files, each with sample ID 1.
+2. In **Results directory (holds experiment.json)**, type the full path or click **Browse**. Leave **ND2 directory** empty when `data/` is in the results directory. Leave **info_exp.csv** empty for `info_exp.csv` in the results directory, or choose an existing file stored elsewhere.
+3. Click **Create**. The app writes `experiment.json` with every well that has ND2 files, each with sample ID 1. When no `info_exp.csv` exists at the path chosen, the app also writes one from the ND2 files: one row per round directory, one column per channel, and `DNA` under the DAPI channel. The other signals are typed in the **Rounds** section below.
 
 <img src="images/experiment-new.png" alt="Experiment page: the New experiment dialog" width="560">
 
 Once the experiment is open, the **Experiment** section shows **Raw images (ND2 directory)**, **Round list (info_exp.csv)**, **Results directory** and **Anchor round**, the round every other round is aligned to (the first round by default). After a change, click **Save to experiment.json**; the previous version is kept as `experiment.json.bak`.
 
-Check before moving on: the **Rounds** section lists every round of `info_exp.csv` with the signal in each channel, and the **Plate** section shows every imaged well. A problem with `info_exp.csv` is stated in place of the plate.
+Check before moving on: the **Plate** section shows every imaged well. A problem with `info_exp.csv` is stated in place of the plate.
+
+## Rounds
+
+The **Rounds** section shows `info_exp.csv` as a table: one row per round, one column per channel, and in each cell the signal (antibody or stain) imaged in that channel in that round. The anchor round is marked `(anchor)`.
 
 <img src="images/experiment-rounds.png" alt="Experiment page: the Rounds section" width="1000">
+
+1. Click a cell and type the signal. Leave the cell empty for a channel not used in that round.
+2. To change the order of the rounds, drag a row by the handle beside the round name. **Add round** adds an empty row at the end. To delete a round, check its box and click **Delete round**.
+3. To add a channel, type its name in **New channel** and click **Add channel**. The name must match the channel name in the ND2 files.
+4. Click **Save to info_exp.csv**. The previous version is kept as `info_exp.csv.bak`.
+
+Save rejects an empty or repeated round name, a round without a signal, a signal named twice in one round, a table without a round at the anchor round's position, a round name that matches no round directory, and a signal under a channel that the round's ND2 file does not have. A round without `DNA` is named in a warning, and the table is saved. When the change affects rounds already converted, the app names the wells and rounds affected and requests confirmation before saving; Convert images then rejects those wells until they are reconverted (page 2).
+
+When no `info_exp.csv` exists at the path chosen, the table is filled from the ND2 files, and a line in place of the plate states that the rounds are not saved yet.
+
+Check before moving on: the **Rounds** section lists every round with the signal in each channel, and the summary line names the anchor round.
 
 ## Experiment details
 
