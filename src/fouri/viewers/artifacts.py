@@ -62,6 +62,7 @@ from fouri.viewers.segmentation import (
     SELECTED_COLORS,
     _colormaps,
     _contrast_limits,
+    _contrast_range,
     _show_as,
 )
 
@@ -450,6 +451,7 @@ class ArtifactViewer(BaseViewer):
                     contrast_limits=_contrast_limits(image),
                     visible=visible,
                 )
+                layer.contrast_limits_range = _contrast_range(image)
                 self.viewer.layers.insert(0, layer)
                 self.images[signal] = layer
                 self.excess[signal] = self._pool.submit(excess_over_background, image)
