@@ -23,6 +23,7 @@ git clone https://github.com/PurvisLabTeam/fouri-pipeline "$env:LOCALAPPDATA\fou
 cd "$env:LOCALAPPDATA\fouri-pipeline"
 uv sync
 uv run fouri-shortcuts
+uv run fouri-update
 ```
 
 ### Linux and macOS
@@ -34,6 +35,7 @@ git clone https://github.com/PurvisLabTeam/fouri-pipeline ~/.local/share/fouri-p
 cd ~/.local/share/fouri-pipeline
 uv sync
 uv run fouri-shortcuts
+uv run fouri-update
 ```
 
 `uv sync` creates the Python environment of the app inside the clone. `uv run fouri-shortcuts` creates the program's shortcuts:
@@ -44,9 +46,18 @@ uv run fouri-shortcuts
 | Linux   | `4i Pipeline` in the applications menu and on the Desktop           |
 | macOS   | `4i Pipeline.app` in `~/Applications` and a link on the Desktop     |
 
+`uv run fouri-update` checks out the newest release of the app and syncs the environment for it. The update runs in a separate process and prints its progress in the same terminal; the install is complete when the last line, `Updated from …` or `Already at …, the newest release.`, is printed.
+
 ## Update
 
-In the clone's directory (`$env:LOCALAPPDATA\fouri-pipeline` on Windows, `~/.local/share/fouri-pipeline` on Linux and macOS), run `git pull`, then `uv sync`. The app does not check for updates. Running `uv run fouri-shortcuts` again replaces the shortcuts.
+At each start, the app checks for a newer release. When a newer release exists, the app names the installed and the newer version, links the release notes, and offers **Update** and **Not now**:
+
+- **Update** closes the app, updates the copy, and opens the app again on the new release. On Windows, a console window shows the progress of the update; on Linux and macOS, the progress is written to `update.log` in `~/.local/share/4i Pipeline`. Update is not available while a run is going.
+- **Not now** closes the question until the next start of the app.
+
+To update from a terminal, run `uv run fouri-update` in the clone's directory (`$env:LOCALAPPDATA\fouri-pipeline` on Windows, `~/.local/share/fouri-pipeline` on Linux and macOS) and wait for the last line.
+
+An update is refused when a file of the app has been edited in the clone, and the refusal names the files. An update that fails partway returns the copy to the release it was on and names the step that failed. Running `uv run fouri-shortcuts` again replaces the shortcuts.
 
 ## Starting the app
 
