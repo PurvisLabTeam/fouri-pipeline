@@ -1,0 +1,83 @@
+name: Bug report
+description: A step, page or editor that fails or gives a wrong result.
+title: "[Bug] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: One problem per report. Screenshots and error messages can be pasted or dragged into any box below.
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: Shown at the foot of the app's page list.
+      placeholder: fouri-pipeline v1.1.0
+    validations:
+      required: true
+  - type: dropdown
+    id: system
+    attributes:
+      label: System
+      options:
+        - Windows
+        - macOS
+        - Linux
+    validations:
+      required: true
+  - type: dropdown
+    id: where
+    attributes:
+      label: Where the problem occurred
+      options:
+        - Experiment
+        - Run
+        - Status
+        - Review in napari
+        - Explore
+        - Filters
+        - Labels & gates
+        - Batch effects
+        - Embedding
+        - Export
+        - Models
+        - History
+        - Update
+        - Command line
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps
+      description: The actions before the problem, with the step, the wells and the settings used.
+      placeholder: |
+        1. On the Run page, wells B02 and B09 chosen
+        2. Measure cells checked, with Overwrite on
+        3. Start clicked
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected result
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Result
+      description: The result obtained, with any error message shown on the Run or History page.
+    validations:
+      required: true
+  - type: textarea
+    id: screenshots
+    attributes:
+      label: Screenshots
+      description: Paste or drag images here.
+  - type: textarea
+    id: log
+    attributes:
+      label: Log
+      description: The step's log from the Run page, when there is one.
+      render: text
