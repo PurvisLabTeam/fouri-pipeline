@@ -78,6 +78,7 @@ ignore = ["D107"]
 
 [tool.ruff.lint.per-file-ignores]
 "tests/**" = ["T20", "D100", "D101", "D102", "D103", "D104", "D105", "D106"]
+"src/fouri/update.py" = ["T20"]
 
 [tool.ruff.lint.pydocstyle]
 convention = "numpy"
@@ -142,6 +143,7 @@ omit = [
 
 [project.scripts]
 fouri-shortcuts = "fouri.app.shortcuts:main"
+fouri-update = "fouri.update:main"
 
 [project.gui-scripts]
 fouri-pipeline = "fouri.app:main"
