@@ -14,6 +14,7 @@ git clone https://github.com/PurvisLabTeam/fouri-pipeline "$env:LOCALAPPDATA\fou
 cd "$env:LOCALAPPDATA\fouri-pipeline"
 uv sync
 uv run fouri-shortcuts
+uv run fouri-update
 ```
 
 On Linux and macOS (git on macOS from `xcode-select --install`):
@@ -23,10 +24,30 @@ git clone https://github.com/PurvisLabTeam/fouri-pipeline ~/.local/share/fouri-p
 cd ~/.local/share/fouri-pipeline
 uv sync
 uv run fouri-shortcuts
+uv run fouri-update
 ```
 
-To update: in the clone's directory (`$env:LOCALAPPDATA\fouri-pipeline` on Windows, `~/.local/share/fouri-pipeline`
-on Linux and macOS), `git pull`, then `uv sync`. The app never checks for or offers updates.
+To update, the app offers each newer release at start, or `uv run fouri-update` runs in the clone's directory
+(`$env:LOCALAPPDATA\fouri-pipeline` on Windows, `~/.local/share/fouri-pipeline` on Linux and macOS; the copy's steps
+are in the root `CLAUDE.md`, under the commands). `fouri/app/updates.py` holds the app's check: `find_offer(clone)`
+runs `installed_release` and, for a clone at a release tag only, `newest_release`, both in a worker thread within
+`GIT_TIMEOUT` (30 s), and gives `Offer(installed, newest)` when the newest release is higher, else None, on any error
+and at the limit too; a clone on `main` or on a branch reads no remote. `fouri.app.state.find_update`, registered with
+`app.on_startup`, sets `STATE.offer` from `find_offer(CLONE)`, `CLONE` being the clone holding `fouri`. `page_frame`
+checks every second, on every page, for `STATE.offer` set and `STATE.offer_answered` false, and then opens the question
+on that page: `Update available`, `A new version of fouri-pipeline (v1.1.0) is available.` over `Current version: v1.0.0.`, a
+`Release notes` link to the release's page (`fouri.update.REPOSITORY` + `/releases/tag/` + the tag) in a new tab, Not
+now and Update. Closing the dialog, by Not now or otherwise, sets `offer_answered`, and no page asks again until the
+next start. Update is disabled while `run_going()`, its tooltip then reading `Cannot update while a run is in
+progress.` (the tooltip sits on a `div` around the button, with `no-parent-event` while Update is enabled). Update
+calls `start_update(CLONE, wait_for=os.getpid(), report=<app-data>/update.json, reopen=True)`, clears
+`app.native.main_window`, so the native window closes with the app without its quit confirmation, and then calls
+`app.shutdown()`; when `start_update` raises `OSError`, Update shows `Update not started: <reason>.` and keeps the app
+open. `fouri.app.main` reads `read_outcome(<app-data>/update.json)` into `STATE.outcome` before `ui.run`, the file
+deleted, a file that is not a JSON object of the four text keys deleted too; the first page built shows the outcome's
+notification and clears `STATE.outcome`: `Updated from v1.0.0 to v1.1.0.`, `Already at v1.1.0, the newest release.`, or
+the outcome's error, kept until closed. Every version the app shows carries its `v` (`v1.1.0`). The foot of the left
+drawer shows `fouri-pipeline v1.0.0` (`shell.VERSION_LINE`, the version read with `importlib.metadata`).
 
 `fouri-shortcuts` (`fouri.app.shortcuts`, a `[project.scripts]` console command) makes the 4i Pipeline shortcuts to
 the launcher of the clone the command runs from (`.venv\Scripts\fouri-pipeline.exe` on Windows,
