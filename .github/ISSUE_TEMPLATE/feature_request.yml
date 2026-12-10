@@ -1,0 +1,46 @@
+name: Feature request
+description: A new feature, or a change to a page, step or editor.
+title: "[Feature] "
+labels: ["enhancement"]
+body:
+  - type: dropdown
+    id: where
+    attributes:
+      label: Part of the pipeline
+      options:
+        - Experiment
+        - Run
+        - Status
+        - Review in napari
+        - Explore
+        - Filters
+        - Labels & gates
+        - Batch effects
+        - Embedding
+        - Export
+        - Models
+        - History
+        - Update
+        - Command line
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: need
+    attributes:
+      label: Need
+      description: The analysis or task the feature serves, and what the pipeline does at present.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed change
+      description: What the page, step or editor would show or do.
+    validations:
+      required: true
+  - type: textarea
+    id: screenshots
+    attributes:
+      label: Screenshots or sketches
+      description: Paste or drag images here.

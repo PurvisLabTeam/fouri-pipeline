@@ -63,6 +63,10 @@ An update is refused when a file of the app has been edited in the clone, and th
 
 Open the 4i Pipeline shortcut, or run `uv run fouri-pipeline` in the clone's directory.
 
+## Reporting a problem or requesting a feature
+
+New issue, on the repository's [Issues](https://github.com/PurvisLabTeam/fouri-pipeline/issues/new/choose) page, offers two forms: **Bug report**, for a step, page or editor that fails or gives a wrong result, and **Feature request**. The bug report holds the version shown at the foot of the app's page list, the steps before the problem, the expected and the obtained result, and the error message; screenshots are pasted or dragged into any box. Opening an issue requires a GitHub account.
+
 ## The results directory
 
 Each experiment has one results directory, the directory holding `experiment.json`:
