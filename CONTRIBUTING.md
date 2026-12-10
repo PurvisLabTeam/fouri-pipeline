@@ -41,7 +41,7 @@ If a hook fixes or reformats the file the commit fails and leaves the change uns
 
 ## The Checks workflow, coverage and Codecov
 
-`.github/workflows/checks.yml` (the workflow `Checks`) runs on every pull request and on every push to `main`, on Ubuntu, Windows and macOS. Each job runs:
+`.github/workflows/checks.yml` (the workflow `Checks`) runs on every pull request, on every push to `main`, every Monday at 07:00 UTC, and when started by hand from the repository's Actions tab, on Ubuntu, Windows and macOS. GitHub disables a public repository's scheduled runs after 60 days without activity; Enable workflow, on the workflow's page in the Actions tab, turns them on again. Each job runs:
 
 ```bash
 uv sync --locked
@@ -89,6 +89,10 @@ To publish a release:
 1. On a branch, raise `version` in `pyproject.toml`, run `uv lock` to write the new version to `uv.lock`, and merge the branch by a pull request.
 2. Tag the merge commit on `main` with the new version and push the tag: `git tag v1.1.0 <merge commit>`, then `git push origin v1.1.0`.
 3. Publish the release on GitHub from the tag, with its release notes.
+
+## Issues
+
+`.github/ISSUE_TEMPLATE/` holds the two issue forms lab members fill in, `bug_report.yml` (labeled `bug`) and `feature_request.yml` (labeled `enhancement`); `config.yml` turns blank issues off and links the tutorial. A page added to the app is added to both forms' lists of pages.
 
 ## Command line
 
