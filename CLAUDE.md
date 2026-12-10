@@ -131,7 +131,8 @@ read from the step function's signature by `check_settings`' rules (an empty tup
 writing no file, when the page differs from what it would write or a step function's parameter has no entry. A
 parameter added to a step function needs an entry, and the page written again.
 
-`.github/workflows/checks.yml`, the workflow `Checks`, runs on every pull request and every push to `main`, on Ubuntu,
+`.github/workflows/checks.yml`, the workflow `Checks`, runs on every pull request, every push to `main`, every Monday
+at 07:00 UTC (`schedule`) and when started by hand (`workflow_dispatch`), on Ubuntu,
 Windows and macOS with `fail-fast` off and uv's cache off: `uv sync --locked`, `uv run ruff check src tests`,
 `uv run ruff format --check src tests`, `uv run mypy`, `uvx pydoclint@0.12.0 src/fouri` and
 `uv run pytest -m "not gpu" -n 0 --tb=short`. On Ubuntu only, a step before `uv sync --locked` installs `libgl1`,
@@ -150,6 +151,10 @@ failure on its first or second attempt. When every job of that attempt that did 
 15 minutes, most often on macOS), the workflow re-runs the run's failed jobs with `gh run rerun --failed`; when any of
 those jobs ran and failed, no job is re-run. A third attempt is started only by hand. GitHub starts a `workflow_run`
 workflow only from the copy on `main`: a change to `rerun.yml` takes effect once merged.
+
+`.github/ISSUE_TEMPLATE/` holds the issue forms `bug_report.yml` (label `bug`) and `feature_request.yml` (label
+`enhancement`), each listing the app's pages in a dropdown, and `config.yml`, which turns blank issues off and links
+`docs/`; a page added to the app is added to both lists.
 
 `.pre-commit-config.yaml` defines two git hooks, installed by `uv run pre-commit install` once per clone; a lab
 member's clone, never set up with that command, has no hooks. Before each commit, `ruff check --fix` and then
