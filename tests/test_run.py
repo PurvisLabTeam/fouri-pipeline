@@ -11,6 +11,8 @@ import numpy as np
 import pandas as pd
 import pytest
 from builders import (
+    ND2_FILE,
+    ND2_FOLDER,
     NUCLEUS_SIDE,
     NUCLEUS_STARTS,
     SWAPPED_INFO,
@@ -32,7 +34,7 @@ from builders import (
     with_metadata,
 )
 
-from fouri import io, preprocess, report, run
+from fouri import experiment_setup, io, preprocess, report, run
 from fouri.config import Experiment
 from fouri.embedding import subsample
 from fouri.embedding_setup import embedding_settings
@@ -1012,3 +1014,75 @@ def test_every_embedding_refusal_leaves_the_subsample_unchanged(
         assert io.adata_sub_path(experiment).read_bytes() == before
     else:
         assert not io.adata_sub_path(experiment).exists()
+
+
+ND2_CHANNELS = {"R0": ["DAPI", "Cy3", "Cy5"], "R2": ["DAPI", "Cy3"], "R10": ["Cy5", "FITC"]}
+ND2_WELLS = ["B02", "B03", "C02", "C03"]
+
+
+def _nd2_data(folder: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    for round_name in ND2_CHANNELS:
+        round_folder = folder / ND2_FOLDER.format(round_name=round_name)
+        round_folder.mkdir(parents=True)
+        for well in ND2_WELLS:
+            (round_folder / ND2_FILE.format(well=well)).touch()
+
+    def nd2_metadata(path: str | Path) -> io.ND2Metadata:
+        round_name = Path(path).parent.name.removeprefix("Round_").removesuffix("_made_up")
+        channels = [
+            io.ChannelMetadata(name=name, excitation_nm=None, emission_nm=None, exposure_ms=None)
+            for name in ND2_CHANNELS[round_name]
+        ]
+        return io.ND2Metadata(
+            width=64,
+            height=64,
+            pixel_size_um=0.65,
+            objective="Plan Apo 20x",
+            bit_depth=16,
+            acquired_at="2026-11-01 10:00:00",
+            channels=channels,
+        )
+
+    monkeypatch.setattr(experiment_setup, "nd2_metadata", nd2_metadata)
+    return folder
+
+
+def _new(folder: Path, data: Path, *extra: str) -> int | str | None:
+    return _exit_code(["new", "--config", str(folder), "--data", str(data), *extra])
+
+
+def test_new_reads_the_rounds_from_the_nd2_files_in_natural_order(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    data = _nd2_data(tmp_path / "nd2", monkeypatch)
+
+    exit_code = _new(tmp_path / "results", data)
+
+    written = pd.read_csv(tmp_path / "results" / "info_exp.csv", dtype=str, keep_default_na=False)
+    assert exit_code == 0
+    assert list(written.columns) == ["round_name", "DAPI", "Cy3", "Cy5", "FITC"]
+    assert written.to_dict("records") == [
+        {"round_name": "R0", "DAPI": "DNA", "Cy3": "", "Cy5": "", "FITC": ""},
+        {"round_name": "R2", "DAPI": "DNA", "Cy3": "", "Cy5": "", "FITC": ""},
+        {"round_name": "R10", "DAPI": "", "Cy3": "", "Cy5": "", "FITC": ""},
+    ]
+
+
+def test_new_puts_the_metadata_csv_values_on_the_wells_it_lists(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    data = _nd2_data(tmp_path / "nd2", monkeypatch)
+    csv = tmp_path / "wells.csv"
+    csv.write_text("Well,Treatment,Time\nB03,drug B,24h\nC2,drug B,24h\nC03,control,24h\n", encoding="utf-8")
+
+    exit_code = _new(tmp_path / "results", data, "--metadata", str(csv))
+
+    config = json.loads((tmp_path / "results" / "experiment.json").read_text(encoding="utf-8"))
+    assert exit_code == 0
+    assert config["well_list"] == ND2_WELLS
+    assert config["well_metadata"] == {
+        "B02": {"sample_ID": 1},
+        "B03": {"sample_ID": 2, "treatment": "drug B", "treatment_time": "24h"},
+        "C02": {"sample_ID": 2, "treatment": "drug B", "treatment_time": "24h"},
+        "C03": {"sample_ID": 3, "treatment": "control", "treatment_time": "24h"},
+    }

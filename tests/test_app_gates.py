@@ -4,7 +4,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from fouri.app.gates import FREEHAND, RECTANGLE, split_gates, to_drawn, to_saved
+from fouri.app.gates import FREEHAND, RECTANGLE, drawn_points, split_gates, to_drawn, to_saved
 from fouri.labels import label_cells
 
 CORNERS = [[0.5, 1.0], [2.5, 3.0]]
@@ -79,3 +79,27 @@ def test_split_gates_make_each_quadrant_with_its_class(kind: str, classes: list[
             {"class": "top left", "shape": RECTANGLE, "points": [[0.0, 30.0], [2.0, 50.0]]},
             {"class": "top right", "shape": RECTANGLE, "points": [[2.0, 30.0], [5.0, 50.0]]},
         ]
+
+
+@pytest.mark.parametrize(
+    ("shape", "points"),
+    [
+        pytest.param(
+            {"type": "path", "path": "M1.5,-2L3e-1,4.25E+1L-0.5,.5Z"},
+            [[1.5, -2.0], [0.3, 42.5], [-0.5, 0.5]],
+            id="signs-and-exponents",
+        ),
+        pytest.param(
+            {"type": "path", "path": "M0,0L0,0L2,0L2,0L2,3L0,0Z"},
+            [[0.0, 0.0], [2.0, 0.0], [2.0, 3.0]],
+            id="repeated-and-closing-points",
+        ),
+        pytest.param(
+            {"type": "rect", "x0": 2.5, "y0": "1", "x1": "-1e-2", "y1": 4},
+            [[2.5, 1.0], [-0.01, 4.0]],
+            id="rectangle",
+        ),
+    ],
+)
+def test_a_drawn_shape_is_read_as_its_points(shape: dict[str, object], points: list[list[float]]) -> None:
+    assert drawn_points(shape) == points

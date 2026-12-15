@@ -270,3 +270,37 @@ def test_only_intensity_measures_are_log_transformed(experiment: Experiment) -> 
     assert {*VARIED_MEASURES, "nuc_area", "pRB_RB_ratio"} <= set(cells.var_names)
     assert {"R0_pRB_ring_mean", "R0_pRB_total_nuc_protein"} <= logged
     assert logged == intensities
+
+
+def test_derived_features_are_recomputed_from_the_corrected_measurements_where_possible() -> None:
+    original = pd.DataFrame(
+        {
+            "a": [1.0, 2.0, 3.0, 4.0],
+            "b": [2.0, 2.0, 4.0, 8.0],
+            "half": [0.5, 1.0, 1.5, 2.0],
+            "ratio": [0.25, 0.5, 0.375, 0.25],
+            "gone": [1.0, 2.0, 3.0, 5.0],
+        }
+    )
+    var = pd.DataFrame(
+        {"kind": ["channel", "channel", "derived", "derived"], "measure": ["nuc_mean", "nuc_mean", "", ""]},
+        index=["a", "b", "ratio", "gone"],
+    )
+    formulas = pd.DataFrame({"name": ["half", "ratio", "gone"], "formula": ["a / 2", "half / b", "absent * 2"]})
+    corrected = np.array(
+        [[2.0, 4.0, 9.0, 7.0], [3.0, 0.0, 9.5, 8.0], [np.nan, np.nan, np.nan, np.nan], [5.0, 10.0, 7.0, 6.0]]
+    )
+
+    z_scores, kept_combat = batch._to_zscores(corrected, original, var, formulas, log_intensities=False)
+
+    own_units = pd.DataFrame(
+        {
+            "a": [2.0, 3.0, np.nan, 5.0],
+            "b": [4.0, 0.0, np.nan, 10.0],
+            "ratio": [0.25, 9.5, np.nan, 0.25],
+            "gone": [7.0, 8.0, np.nan, 6.0],
+        }
+    )
+    expected = (own_units - original[var.index].mean()) / original[var.index].std()
+    np.testing.assert_allclose(z_scores, expected.to_numpy(), equal_nan=True)
+    assert kept_combat == {"ratio": 1, "gone": 3}
