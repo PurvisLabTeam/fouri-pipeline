@@ -138,6 +138,8 @@ omit = [
     "src/fouri/app/batch_figures.py",
     "src/fouri/app/gate_figures.py",
     "src/fouri/app/embedding_figures.py",
+    "src/fouri/app/shortcuts.py",
+    "src/fouri/app/gpu.py",
     "src/fouri/plots.py",
 ]
 

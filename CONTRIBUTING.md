@@ -53,7 +53,7 @@ uv run python -m fouri.step_settings --check
 uv run pytest -m "not gpu" -n 0 --tb=short
 ```
 
-`uv sync --locked` fails when `uv.lock` does not match `pyproject.toml`. The step settings check runs on Ubuntu only and fails the job when `docs/reference/step-settings.md` is not the page the generator writes. `ruff format --check` reports each unformatted file without changing the files. The test command includes the slow tests and runs the tests serially; the `gpu` tests do not run in CI.
+`uv sync --locked` fails when `uv.lock` does not match `pyproject.toml`. The step settings check runs on Ubuntu only and fails the job when `docs/reference/step-settings.md` is not the page the generator writes. The test `tests/test_step_settings.py` runs the same check on every system and in the pre-push hook. `ruff format --check` reports each unformatted file without changing the files. The test command includes the slow tests and runs the tests serially; the `gpu` tests do not run in CI.
 
 `.github/workflows/rerun.yml` (the workflow `Re-run jobs with no runner`) runs after a Checks run fails on its first or second attempt. When none of the jobs that did not pass was assigned a runner (each such job's annotation reads `The job was not acquired by Runner of type hosted even after multiple attempts`, most often on macOS), the workflow re-runs the failed jobs. A job that ran and failed is not re-run. A third attempt is started by hand, from the run's page on GitHub or with `gh run rerun <run id> --failed`.
 
@@ -69,12 +69,13 @@ The tests are pytest under `tests/`. The tests focus on bugs that would miscount
 
 The napari tests (`tests/test_viewers.py`) open a hidden napari viewer on Qt's offscreen platform, with napari's OpenGL queries replaced by fixed values; the tests require neither an OpenGL context nor a display. Under PyQt6 an exception escaping a Qt callback aborts the test process, and such a test calls the editor's handler directly.
 
-Coverage (`[tool.coverage.run]` in `pyproject.toml`) excludes the modules without logic. Those modules are verified manually in the app and in the editors:
+Coverage (`[tool.coverage.run]` in `pyproject.toml`) excludes the modules without logic and the system-dependent modules. Those modules are verified manually in the app and in the editors:
 
 - `src/fouri/app/pages/`, the app's pages;
 - `src/fouri/viewers/`, the napari editors;
 - `src/fouri/app/__init__.py`, `figures.py`, `plate.py`, `dialogs.py`, `theme.py`, `shell.py`, `editors.py` and `state.py`, the app's support modules;
-- `src/fouri/app/batch_figures.py`, `gate_figures.py` and `embedding_figures.py`, and `src/fouri/plots.py`, the figure modules.
+- `src/fouri/app/batch_figures.py`, `gate_figures.py` and `embedding_figures.py`, and `src/fouri/plots.py`, the figure modules;
+- `src/fouri/app/shortcuts.py`, the shortcuts written on Windows, Linux and macOS, and `src/fouri/app/gpu.py`, the GPU check run in a separate process.
 
 Coverage counts only the code run by the test process: code run in a worker process started by `fouri.parallel`, or in a step started as a separate program, is reported as not covered.
 

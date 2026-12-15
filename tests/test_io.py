@@ -5,6 +5,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 from builders import REMOVED_NUCLEUS, aligned, converted, measured, segmented
+from ome_types.model import UnitsTime
 from tifffile import imread
 
 from fouri import io, status
@@ -130,3 +131,17 @@ def test_read_labels_reads_rounds_by_name(experiment: Experiment) -> None:
     np.testing.assert_array_equal(read, np.stack([round_1, round_2]))
     with pytest.raises(FileNotFoundError):
         io.read_labels(experiment.segmented, "B02", [0])
+
+
+@pytest.mark.parametrize(
+    ("exposure", "unit", "milliseconds"),
+    [
+        (2.0, UnitsTime.SECOND, 2000.0),
+        (150.0, UnitsTime.MILLISECOND, 150.0),
+        (500.0, UnitsTime.MICROSECOND, 0.5),
+        (2.5e6, UnitsTime.NANOSECOND, 2.5),
+    ],
+    ids=["s", "ms", "us", "ns"],
+)
+def test_an_nd2_exposure_is_converted_to_milliseconds(exposure: float, unit: UnitsTime, milliseconds: float) -> None:
+    assert io._normalize_exposure(exposure, unit.value) == pytest.approx(milliseconds)
