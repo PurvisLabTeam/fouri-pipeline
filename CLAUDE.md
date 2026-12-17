@@ -156,6 +156,11 @@ workflow only from the copy on `main`: a change to `rerun.yml` takes effect once
 `enhancement`), each listing the app's pages in a dropdown, and `config.yml`, which turns blank issues off and links
 `docs/`; a page added to the app is added to both lists.
 
+`.github/pull_request_template.md` gives a pull request's body three sections: Summary (two to four sentences, with
+`Fixes #N` for an issue the change closes), Changes (one bullet per change, with how files written by an earlier
+version behave) and Release (`None`, or the version the branch raises in `pyproject.toml` and `uv.lock`). A body
+written to a file for `gh pr create --body-file` follows the same sections.
+
 `.pre-commit-config.yaml` defines two git hooks, installed by `uv run pre-commit install` once per clone; a lab
 member's clone, never set up with that command, has no hooks. Before each commit, `ruff check --fix` and then
 `ruff format` run on the staged Python files under `src/` and `tests/`, `mypy`, given no file names, runs when a
