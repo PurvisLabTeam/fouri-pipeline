@@ -170,7 +170,9 @@ def find_transforms(
     alignment included, is skipped unless `overwrite` is True. A transforms file with fewer rounds
     than the round table keeps its rounds. The rounds beyond the file are aligned. Reports the wells
     with rounds skipped and, with `overwrite`, the wells whose transforms are replaced. With no
-    round to align and no well refused, reports so and returns.
+    round to align and no well refused, reports so and returns. If the only round present is the
+    anchor, and there are no saved alignments (or `overwrite` is True), the identity matrix is
+    written for the anchor round.
 
     A chosen well is refused, recorded as failed, and excluded from the work when the well does not
     have a round table file, when the well's label files do not match the rounds of the round
@@ -185,7 +187,8 @@ def find_transforms(
     computed in this run are written over the file. A round whose matrix in the file changed while
     the step ran (e.g., a hand alignment) keeps the matrix in the file. These rounds are reported
     after the last well. Every file written has one matrix per round of the round table, with the
-    identity matrix at the anchor round. A well without a computed round is not written.
+    identity matrix at the anchor round. A well with multiple rounds and no computed round is not
+    written.
 
     A round whose registration raises an error is recorded as failed, with the round's name in the
     message. The rounds computed are written when other rounds fail or the step is stopped. After
@@ -235,6 +238,7 @@ def find_transforms(
             continue
 
         rounds_df = df["round_index"].unique()
+        n_rounds = len(rounds_df)
         expected_paths = [label_path(exp, well, index) for index in rounds_df]
         missing = [index for index, path in zip(rounds_df, expected_paths, strict=True) if path not in labels]
         extra = [path for path in labels if path not in expected_paths]
@@ -265,7 +269,7 @@ def find_transforms(
             )
             continue
 
-        well_transforms = _unaligned(len(rounds_df), anchor_round)
+        well_transforms = _unaligned(n_rounds, anchor_round)
         try:
             saved = load_transforms(exp, well)
         except FileNotFoundError:
@@ -273,11 +277,11 @@ def find_transforms(
         if saved is not None:
             if overwrite:
                 replaced.append(well)
-            elif len(saved) > len(rounds_df):
+            elif len(saved) > n_rounds:
                 refused.append(
                     Failed(
                         well,
-                        f"{len(saved)} rounds saved, {len(rounds_df)} rounds in the well. Align this well again "
+                        f"{len(saved)} rounds saved, {n_rounds} rounds in the well. Align this well again "
                         "with Overwrite; that also replaces rounds aligned by hand.",
                     )
                 )
@@ -294,7 +298,7 @@ def find_transforms(
             else:
                 well_transforms[: len(saved)] = saved
 
-        well_planned = _unaligned(len(rounds_df), anchor_round)
+        well_planned = _unaligned(n_rounds, anchor_round)
         if saved is not None:
             saved_rows = saved[: len(well_planned)]
             well_planned[: len(saved_rows)] = saved_rows
@@ -303,6 +307,9 @@ def find_transforms(
         round_names[well] = df.sort_values("round_index")["round_name"].unique().tolist()
         transforms[well] = well_transforms
         planned[well] = well_planned
+
+        if n_rounds == 1 and (saved is None or overwrite):
+            save_transforms(exp, well, well_transforms)
 
     jobs = [
         (well, r, labels[anchor_round], label)
@@ -322,10 +329,10 @@ def find_transforms(
 
     skipped = []
     for well, labels in paths_of.items():
-        n_rounds = len(labels) - 1  # the anchor is never aligned
-        n_skipped = n_rounds - sum(job[0] == well for job in jobs)
+        rounds_to_align = len(labels) - 1  # the anchor is never aligned
+        n_skipped = rounds_to_align - sum(job[0] == well for job in jobs)
         if n_skipped > 0:
-            skipped.append(f"{well} ({n_skipped} of {n_rounds} rounds)")
+            skipped.append(f"{well} ({n_skipped} of {rounds_to_align} rounds)")
     say_skipped(done="aligned", skipped=skipped)
     if replaced:
         say(f"Replacing the saved alignments of {', '.join(replaced)}, including any rounds aligned by hand")
